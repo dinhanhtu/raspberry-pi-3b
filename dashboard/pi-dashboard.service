@@ -1,0 +1,27 @@
+[Unit]
+Description=Raspberry Pi audio dashboard
+Documentation=https://github.com/travis/raspberry-pi-3b
+After=network-online.target mpd.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Root is needed for `systemctl restart minidlna`, bluetoothctl and amixer on
+# the shared card. The HTTP surface is a fixed route table with no shell and no
+# free-form arguments; see dashboard/README.md for the exposure note.
+User=root
+WorkingDirectory=/mnt/data/dashboard
+ExecStart=/usr/bin/python3 /mnt/data/dashboard/server.py --host 0.0.0.0 --port 8080
+Restart=always
+RestartSec=3
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

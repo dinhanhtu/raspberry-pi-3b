@@ -24,23 +24,52 @@ set -euo pipefail
 DEVICE="${1:-}"
 MODE="${2:-}"
 OS_ONLY="$MODE"
-PI_USER="travis"
-PI_PASS="REDACTED-PI_PASS"
-PI_HOSTNAME="raspberrypi"
 
-WIFI_1_SSID="REDACTED-WIFI_1_SSID"
-WIFI_1_PASS="REDACTED-WIFI_1_PASS"
-WIFI_2_SSID="REDACTED-WIFI_2_SSID"
-WIFI_2_PASS="REDACTED-WIFI_2_PASS"
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# Credentials are NOT tracked in this repo. Copy secrets.env.example to
+# ~/.config/raspberry-pi-3b/secrets.env and fill it in, or point PI_SECRETS at
+# another file. Sourced first so every default below can be overridden.
+#
+# sudo resets HOME to /root, so the invoking user's home is resolved from
+# SUDO_USER — otherwise the file would silently go unread under sudo and the
+# script would fall through to the "missing settings" error.
+if [[ -n "${SUDO_USER:-}" ]]; then
+    INVOKER_HOME="$(getent passwd "$SUDO_USER" | cut -d: -f6)"
+else
+    INVOKER_HOME="$HOME"
+fi
+PI_SECRETS="${PI_SECRETS:-$INVOKER_HOME/.config/raspberry-pi-3b/secrets.env}"
+if [[ -f "$PI_SECRETS" ]]; then
+    # shellcheck source=/dev/null
+    source "$PI_SECRETS"
+fi
+
+PI_USER="${PI_USER:-travis}"
+PI_PASS="${PI_PASS:-}"
+PI_HOSTNAME="${PI_HOSTNAME:-raspberrypi}"
+
+WIFI_1_SSID="${WIFI_1_SSID:-}"
+WIFI_1_PASS="${WIFI_1_PASS:-}"
+# Second network is optional — left empty it is omitted from network-config.
+WIFI_2_SSID="${WIFI_2_SSID:-}"
+WIFI_2_PASS="${WIFI_2_PASS:-}"
 # Wireless regulatory domain. Without it the Pi's radio never associates.
-WIFI_COUNTRY="VN"
+WIFI_COUNTRY="${WIFI_COUNTRY:-VN}"
 
-MUSIC_SRC="/run/media/travis/1C01B49975C2BFED/Music/"
-MUSIC_EXCLUDE="Various Artists - Best Audiophile Voices - Vol.4"
+MUSIC_SRC="${MUSIC_SRC:-}"
+MUSIC_EXCLUDE="${MUSIC_EXCLUDE:-}"
 
-ROOT_SIZE_GB=4
-IMAGE_URL="https://downloads.raspberrypi.com/raspios_lite_armhf/images/raspios_lite_armhf-2026-06-19/2026-06-18-raspios-trixie-armhf-lite.img.xz"
-IMAGE_FILE="/tmp/raspios.img.xz"
+# 4 G left the running card at 95% full with only minidlna installed — adding
+# mpd + samba does not fit. The data partition takes whatever is left, so this
+# costs 4 G of music space on a 64 G card.
+ROOT_SIZE_GB="${ROOT_SIZE_GB:-8}"
+IMAGE_URL="${IMAGE_URL:-https://downloads.raspberrypi.com/raspios_lite_armhf/images/raspios_lite_armhf-2026-06-19/2026-06-18-raspios-trixie-armhf-lite.img.xz}"
+IMAGE_FILE="${IMAGE_FILE:-/tmp/raspios.img.xz}"
+
+# The dashboard ships on the data partition, so a freshly flashed card serves it
+# on first boot without a separate deploy step.
+DASHBOARD_SRC="$REPO_DIR/dashboard"
 
 # --- Validation ---
 if [[ -z "$DEVICE" ]]; then
@@ -68,8 +97,33 @@ case "$MODE" in
     *) echo "Error: unknown mode '$MODE'"; exit 1 ;;
 esac
 
+# --music-only never writes credentials, so it is exempt; every other mode
+# generates cloud-init and would otherwise bake in an empty password.
+if [[ "$MODE" != "--music-only" ]]; then
+    MISSING=()
+    for _var in PI_PASS WIFI_1_SSID WIFI_1_PASS; do
+        [[ -n "${!_var}" ]] || MISSING+=("$_var")
+    done
+    if (( ${#MISSING[@]} )); then
+        cat >&2 <<MSG
+Error: missing required settings: ${MISSING[*]}
+
+Credentials are not stored in this repo. Create them once:
+
+  mkdir -p "$(dirname "$PI_SECRETS")"
+  cp "$REPO_DIR/secrets.env.example" "$PI_SECRETS"
+  chmod 600 "$PI_SECRETS"
+  \$EDITOR "$PI_SECRETS"
+
+Looked in: $PI_SECRETS  (override with PI_SECRETS=/path/to/file)
+MSG
+        exit 1
+    fi
+fi
+
 # --- Music-only: no flashing, just top up the data partition ---
 if [[ "$MODE" == "--music-only" ]]; then
+    [[ -n "$MUSIC_SRC" ]] || { echo "Error: MUSIC_SRC is unset — set it in $PI_SECRETS" >&2; exit 1; }
     [[ -d "$MUSIC_SRC" ]] || { echo "Error: music source not found at $MUSIC_SRC" >&2; exit 1; }
     DATA_MNT="/tmp/pidata"
     mkdir -p "$DATA_MNT"
@@ -245,9 +299,15 @@ network:
       access-points:
         "${WIFI_1_SSID}":
           password: "${WIFI_1_PASS}"
+NETEOF
+
+# An empty SSID would emit a "": block that makes netplan reject the whole file.
+if [[ -n "$WIFI_2_SSID" ]]; then
+    cat >> "$BOOT_MNT/network-config" << NETEOF2
         "${WIFI_2_SSID}":
           password: "${WIFI_2_PASS}"
-NETEOF
+NETEOF2
+fi
 
 # Enable SSH. Pi OS ships sshd installed but disabled; sshswitch.service turns it
 # on only when this marker file exists on the boot partition.
@@ -390,6 +450,28 @@ write_files:
 
     [Install]
     WantedBy=multi-user.target
+- path: /etc/systemd/system/pi-dashboard.service
+  permissions: '0644'
+  content: |
+    [Unit]
+    Description=Raspberry Pi audio dashboard
+    After=network-online.target mpd.service
+    Wants=network-online.target
+
+    [Service]
+    Type=simple
+    User=root
+    WorkingDirectory=/mnt/data/dashboard
+    ExecStart=/usr/bin/python3 /mnt/data/dashboard/server.py --host 0.0.0.0 --port 8080
+    Restart=always
+    RestartSec=3
+    NoNewPrivileges=yes
+    PrivateTmp=yes
+    ProtectSystem=full
+    ProtectHome=read-only
+
+    [Install]
+    WantedBy=multi-user.target
 - path: /opt/setup-services.sh
   permissions: '0755'
   content: |
@@ -414,8 +496,22 @@ write_files:
     # it dpkg stops at an interactive conffile prompt and exits 1.
     export DEBIAN_FRONTEND=noninteractive
     for _ in 1 2 3; do apt-get update && break || sleep 15; done
+
+    # Everything the Pi needs to serve and play music. upmpdcli is deliberately
+    # NOT in this list: it is absent from the Debian/Raspbian archive, and
+    # apt-get install fails atomically — one unlocatable package used to abort
+    # this whole command, and with `set -e` that silently killed every step
+    # below it (no mpd, no samba, no asound.conf, no dashboard).
     apt-get install -y -o Dpkg::Options::=--force-confold \
-        minidlna samba curl mpd mpc upmpdcli alsa-utils
+        minidlna samba curl mpd mpc alsa-utils python3 bluez
+
+    # Optional UPnP renderer. Without it the Pi still serves DLNA and plays via
+    # MPD; it just cannot be *targeted* by a control point. Never fatal.
+    apt-get install -y -o Dpkg::Options::=--force-confold upmpdcli \
+        || echo "WARN: upmpdcli unavailable in the archive — skipping renderer"
+
+    # The root partition is small; a full download cache is what fills it.
+    apt-get clean
 
     # minidlna runs as its own user and needs a db dir it can write to; the
     # packaged /var/lib/minidlna stays root-owned and makes sqlite open fail.
@@ -436,13 +532,21 @@ write_files:
     # alsa-pick-output must run before mpd so "default" points at the DAC.
     systemctl enable alsa-pick-output
     systemctl start alsa-pick-output || true
-    systemctl enable --now mpd upmpdcli
+    systemctl enable --now mpd
+    systemctl enable --now upmpdcli 2>/dev/null || true
+
+    # The dashboard is stdlib-only Python; it needs no venv and no pip.
+    # Skipped rather than failed when the card was flashed without it.
+    if [ -f /mnt/data/dashboard/server.py ]; then
+        systemctl enable --now pi-dashboard
+    fi
 
     echo "=== Setup complete! ==="
     echo "Run 'sudo tailscale up' to authenticate."
     echo "minidlna: http://\$(hostname).local:8200"
     echo "NAS: smb://\$(hostname).local/music"
     echo "MPD: \$(hostname).local:6600  |  renderer: 'RaspberryPi Player'"
+    echo "Dashboard: http://\$(hostname).local:8080"
 
 runcmd:
 - bash /opt/setup-services.sh
@@ -451,6 +555,19 @@ UDEOF
 # --- Step 5: Prepare data partition ---
 echo "[5/7] Preparing data partition..."
 mkdir -p "$DATA_MNT/music"
+
+# The dashboard rides along on every mode, including --config-only and
+# --os-only, so the card always carries the same revision as this repo.
+if [[ -d "$DASHBOARD_SRC" ]]; then
+    echo "        installing dashboard from $DASHBOARD_SRC"
+    rm -rf "${DATA_MNT:?}/dashboard"
+    mkdir -p "$DATA_MNT/dashboard"
+    # deploy.sh and tests are workstation-side; they have no business on the Pi.
+    rsync -a --exclude '__pycache__' --exclude '*.pyc' --exclude 'deploy.sh' \
+        --exclude 'tests' "$DASHBOARD_SRC/" "$DATA_MNT/dashboard/"
+else
+    echo "        dashboard source missing at $DASHBOARD_SRC, skipping"
+fi
 
 # --- Step 6: Copy music ---
 if [[ -d "$MUSIC_SRC" ]] && [[ "$OS_ONLY" != "--os-only" ]]; then
@@ -481,6 +598,7 @@ echo "  2. Authenticate Tailscale: sudo tailscale up"
 echo "  3. minidlna status: http://${PI_HOSTNAME}.local:8200"
 echo "  4. NAS access: smb://${PI_HOSTNAME}.local/music"
 echo "  5. Connect foobar2000/VLC via UPnP — 'RaspberryPi Music'"
+echo "  6. Dashboard: http://${PI_HOSTNAME}.local:8080"
 echo ""
 echo "First boot needs internet to install packages — allow 5-10 min on WiFi."
 echo "If the Pi never appears on the network, put the card back in and check:"

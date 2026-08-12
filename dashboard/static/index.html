@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Pi Audio</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<header>
+  <h1>Pi Audio</h1>
+  <span id="conn" class="pill" data-state="wait">connecting</span>
+</header>
+
+<div id="power" class="banner" hidden>
+  <b>Power problem.</b> The board is under-volting right now. A Pi 3B needs a
+  true 5.1&nbsp;V / 2.5&nbsp;A supply, and all USB ports share a 1.2&nbsp;A
+  budget — a bus-powered DAC on a marginal supply will brown it out before it
+  even enumerates. Use a better PSU and a short, thick cable, or run the DAC
+  from a powered hub.
+</div>
+
+<main>
+
+  <section class="card player" id="player-card">
+    <div class="now">
+      <div class="title" id="np-title">—</div>
+      <div class="sub" id="np-artist"></div>
+      <div class="sub dim" id="np-album"></div>
+    </div>
+
+    <input type="range" id="seek" class="seek" min="0" max="1000" value="0" disabled>
+    <div class="times"><span id="np-elapsed">0:00</span><span id="np-duration">0:00</span></div>
+
+    <div class="transport">
+      <button data-cmd="previous" title="Previous">&#9198;</button>
+      <button data-cmd="toggle" id="btn-toggle" class="primary" title="Play / pause">&#9205;</button>
+      <button data-cmd="next" title="Next">&#9197;</button>
+      <button data-cmd="stop" title="Stop">&#9209;</button>
+    </div>
+
+    <div class="meta" id="np-meta"></div>
+  </section>
+
+  <section class="card">
+    <h2>Volume</h2>
+    <label class="slider">
+      <span>Player <b id="vol-mpd-val">—</b></span>
+      <input type="range" id="vol-mpd" min="0" max="100" value="0">
+    </label>
+    <label class="slider" id="vol-alsa-row" hidden>
+      <span>Card <b id="vol-alsa-val">—</b></span>
+      <input type="range" id="vol-alsa" min="0" max="100" value="0">
+    </label>
+    <button id="btn-mute" class="wide" hidden>Mute</button>
+    <div class="meta" id="audio-cards"></div>
+  </section>
+
+  <section class="card">
+    <h2>Status</h2>
+    <dl class="kv" id="sys-kv"></dl>
+    <div class="bars">
+      <div class="bar"><span>Memory</span><progress id="bar-mem" max="100" value="0"></progress><b id="mem-val">—</b></div>
+      <div class="bar"><span>Disk</span><progress id="bar-disk" max="100" value="0"></progress><b id="disk-val">—</b></div>
+    </div>
+    <div class="meta warn" id="sys-warn" hidden></div>
+  </section>
+
+  <section class="card">
+    <h2>Library</h2>
+    <dl class="kv" id="lib-kv"></dl>
+    <div class="services" id="lib-services"></div>
+    <button id="btn-rescan" class="wide">Rescan minidlna</button>
+  </section>
+
+  <section class="card">
+    <h2>Queue <span class="dim" id="queue-count"></span></h2>
+    <ol class="queue" id="queue"></ol>
+    <button id="btn-load" class="wide">Queue whole library</button>
+  </section>
+
+  <section class="card browse">
+    <h2>Browse</h2>
+    <nav class="crumbs" id="crumbs"></nav>
+    <ul class="tree" id="tree"></ul>
+    <div class="row">
+      <button id="btn-folder-play" disabled>Play folder</button>
+      <button id="btn-folder-add" disabled>Add folder</button>
+    </div>
+    <div class="meta" id="browse-meta">loading…</div>
+  </section>
+
+  <section class="card">
+    <h2>Bluetooth</h2>
+    <div class="row">
+      <button id="btn-bt-power">Power</button>
+      <button id="btn-bt-scan">Scan 8s</button>
+    </div>
+    <ul class="devices" id="bt-devices"></ul>
+    <div class="meta" id="bt-meta">not loaded</div>
+  </section>
+
+</main>
+
+<div id="toast" class="toast" hidden></div>
+
+<script src="/app.js"></script>
+</body>
+</html>
