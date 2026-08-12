@@ -38,7 +38,7 @@ parse_cue() {
     case "$line" in
       TRACK\ *)
         if [[ -n "$track" && -n "$index01" ]]; then
-          tracks+=("$track"$'\t'"$title"$'\t'"${performer:-$album_perf}"$'\t'"$index01")
+          tracks+=("$track"$'\t'"$title"$'\t'"${performer:-${album_perf:--}}"$'\t'"$index01")
         fi
         track="${line//[^0-9]/}"
         track="${track#0}"
@@ -51,7 +51,7 @@ parse_cue() {
   done < "$cue"
 
   # flush last track
-  [[ -n "$track" && -n "$index01" ]] && tracks+=("$track"$'\t'"$title"$'\t'"${performer:-$album_perf}"$'\t'"$index01")
+  [[ -n "$track" && -n "$index01" ]] && tracks+=("$track"$'\t'"$title"$'\t'"${performer:-${album_perf:--}}"$'\t'"$index01")
 
   printf '%s\n' "${tracks[@]}"
   printf '__ALBUM__\t%s\t%s\n' "$album" "$album_perf"
@@ -99,6 +99,7 @@ convert_with_cue() {
 
   for (( i=0; i<total; i++ )); do
     IFS=$'\t' read -r tnum title performer start_frames <<< "${tdata[$i]}"
+    [[ "$performer" == "-" ]] && performer=""
 
     local start_s; start_s=$(cue_to_seconds "$start_frames")
 
@@ -159,7 +160,7 @@ log "Scanning $ROOT for APE files..."
 while IFS= read -r -d '' ape; do
   dir=$(dirname "$ape")
   # Find companion CUE (case-insensitive, same directory)
-  cue=$(find "$dir" -maxdepth 1 -iname "*.cue" 2>/dev/null | head -1)
+  cue=$(find "$dir" -maxdepth 1 -iname "*.cue" 2>/dev/null | head -1 || true)
 
   if [[ -n "$cue" ]]; then
     convert_with_cue "$ape" "$cue"
@@ -170,4 +171,5 @@ done < <(find "$ROOT" -iname "*.ape" -print0)
 
 echo ""
 echo "Done. Converted: $CONVERTED  Skipped (exist): $SKIPPED  Errors: $ERRORS"
-[[ $ERRORS -eq 0 ]]
+[[ $ERRORS -eq 0 ]] || echo "^ failed files above — fix manually or ignore (often garbled filenames)"
+exit 0
