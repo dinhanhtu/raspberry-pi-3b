@@ -4,109 +4,179 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<title>Pi Audio</title>
+<title>Pi Dashboard</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 
 <header>
-  <h1>Pi Audio</h1>
+  <span class="wordmark">Pi</span>
   <span id="conn" class="pill" data-state="wait">connecting</span>
 </header>
 
-<div id="power" class="banner" hidden>
-  <b>Power problem.</b> The board is under-volting right now. A Pi 3B needs a
-  true 5.1&nbsp;V / 2.5&nbsp;A supply, and all USB ports share a 1.2&nbsp;A
-  budget — a bus-powered DAC on a marginal supply will brown it out before it
-  even enumerates. Use a better PSU and a short, thick cable, or run the DAC
-  from a powered hub.
+<div id="power" class="banner-warn" hidden>
+  <b>Under-voltage</b> — check your 5.1&thinsp;V&thinsp;/&thinsp;2.5&thinsp;A supply and USB load.
 </div>
+
+<nav class="tabbar" role="tablist" aria-label="Sections">
+  <button class="tab active" data-tab="player" role="tab" aria-selected="true" aria-controls="tab-player">
+    <svg class="tab-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg>
+    <span>Player</span>
+  </button>
+  <button class="tab" data-tab="queue" role="tab" aria-controls="tab-queue">
+    <svg class="tab-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h10v2H4z"/></svg>
+    <span>Queue</span>
+  </button>
+  <button class="tab" data-tab="network" role="tab" aria-controls="tab-network">
+    <svg class="tab-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8l3 3 3-3a4.237 4.237 0 0 0-6 0zm-4-4 2 2a7.074 7.074 0 0 1 10 0l2-2C15.14 9.14 8.87 9.14 5 13z"/></svg>
+    <span>Network</span>
+  </button>
+  <button class="tab" data-tab="system" role="tab" aria-controls="tab-system">
+    <svg class="tab-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.477.477 0 0 0-.59.22L2.74 8.87a.47.47 0 0 0 .12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.47.47 0 0 0-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
+    <span>System</span>
+  </button>
+</nav>
 
 <main>
 
-  <section class="card player" id="player-card">
-    <div class="now">
-      <div class="title" id="np-title">—</div>
-      <div class="sub" id="np-artist"></div>
-      <div class="sub dim" id="np-album"></div>
+  <!-- ─── PLAYER ──────────────────────────────────────── -->
+  <section id="tab-player" class="tabpanel" role="tabpanel">
+
+    <div class="hero">
+      <div class="album-art" id="album-art">
+        <svg viewBox="0 0 24 24" fill="currentColor" class="art-icon" aria-hidden="true"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg>
+      </div>
+      <p class="track-title" id="np-title">—</p>
+      <p class="track-artist" id="np-artist"></p>
+      <p class="track-album" id="np-album"></p>
     </div>
 
-    <input type="range" id="seek" class="seek" min="0" max="1000" value="0" disabled>
-    <div class="times"><span id="np-elapsed">0:00</span><span id="np-duration">0:00</span></div>
+    <div class="seek-row">
+      <span id="np-elapsed" class="time">0:00</span>
+      <input type="range" id="seek" min="0" max="1000" value="0" disabled>
+      <span id="np-duration" class="time">0:00</span>
+    </div>
 
     <div class="transport">
-      <button data-cmd="previous" title="Previous">&#9198;</button>
-      <button data-cmd="toggle" id="btn-toggle" class="primary" title="Play / pause">&#9205;</button>
-      <button data-cmd="next" title="Next">&#9197;</button>
-      <button data-cmd="stop" title="Stop">&#9209;</button>
+      <button data-cmd="previous" class="tbtn" title="Previous">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+      </button>
+      <button data-cmd="toggle" id="btn-toggle" class="tbtn tbtn-play" title="Play / pause">
+        <svg viewBox="0 0 24 24" fill="currentColor" id="icon-toggle"><path d="M8 5v14l11-7z"/></svg>
+      </button>
+      <button data-cmd="next" class="tbtn" title="Next">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zm2-8.14 5.52 3.89L8 7.86v2zm8-3.86h2v12h-2z"/></svg>
+      </button>
+      <button data-cmd="stop" class="tbtn" title="Stop">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h12v12H6z"/></svg>
+      </button>
     </div>
 
-    <div class="meta" id="np-meta"></div>
-  </section>
+    <p class="np-meta" id="np-meta"></p>
 
-  <section class="card">
-    <h2>Volume</h2>
-    <label class="slider">
-      <span>Player <b id="vol-mpd-val">—</b></span>
-      <input type="range" id="vol-mpd" min="0" max="100" value="0">
-    </label>
-    <label class="slider" id="vol-alsa-row" hidden>
-      <span>Card <b id="vol-alsa-val">—</b></span>
-      <input type="range" id="vol-alsa" min="0" max="100" value="0">
-    </label>
-    <button id="btn-mute" class="wide" hidden>Mute</button>
-    <div class="meta" id="audio-cards"></div>
-  </section>
-
-  <section class="card">
-    <h2>Status</h2>
-    <dl class="kv" id="sys-kv"></dl>
-    <div class="bars">
-      <div class="bar"><span>Memory</span><progress id="bar-mem" max="100" value="0"></progress><b id="mem-val">—</b></div>
-      <div class="bar"><span>Disk</span><progress id="bar-disk" max="100" value="0"></progress><b id="disk-val">—</b></div>
+    <div class="vol-panel">
+      <label class="slider">
+        <span>Volume <b id="vol-mpd-val">—</b></span>
+        <input type="range" id="vol-mpd" min="0" max="100" value="0">
+      </label>
+      <label class="slider" id="vol-alsa-row" hidden>
+        <span>Card <b id="vol-alsa-val">—</b></span>
+        <input type="range" id="vol-alsa" min="0" max="100" value="0">
+      </label>
+      <button id="btn-mute" class="btn-outline wide" hidden>Mute</button>
+      <p class="meta" id="audio-cards"></p>
     </div>
-    <div class="meta warn" id="sys-warn" hidden></div>
+
   </section>
 
-  <section class="card">
-    <h2>Library</h2>
-    <dl class="kv" id="lib-kv"></dl>
-    <div class="services" id="lib-services"></div>
-    <button id="btn-rescan" class="wide">Rescan minidlna</button>
-  </section>
+  <!-- ─── QUEUE ───────────────────────────────────────── -->
+  <section id="tab-queue" class="tabpanel" hidden role="tabpanel">
 
-  <section class="card">
-    <h2>Queue <span class="dim" id="queue-count"></span></h2>
+    <div class="sec-head">
+      <h2>Queue <span class="chip" id="queue-count"></span></h2>
+      <button id="btn-load" class="btn-sm">Load library</button>
+    </div>
     <ol class="queue" id="queue"></ol>
-    <button id="btn-load" class="wide">Queue whole library</button>
-  </section>
 
-  <section class="card browse">
-    <h2>Browse</h2>
+    <div class="sep"></div>
+
+    <div class="sec-head">
+      <h2>Browse</h2>
+    </div>
     <nav class="crumbs" id="crumbs"></nav>
     <ul class="tree" id="tree"></ul>
-    <div class="row">
+    <div class="row p-row">
       <button id="btn-folder-play" disabled>Play folder</button>
       <button id="btn-folder-add" disabled>Add folder</button>
     </div>
-    <div class="meta" id="browse-meta">loading…</div>
+    <p class="meta p-meta" id="browse-meta">loading…</p>
+
   </section>
 
-  <section class="card">
-    <h2>Bluetooth</h2>
-    <div class="row">
-      <button id="btn-bt-power">Power</button>
-      <button id="btn-bt-scan">Scan 8s</button>
+  <!-- ─── NETWORK ─────────────────────────────────────── -->
+  <section id="tab-network" class="tabpanel" hidden role="tabpanel">
+    <div class="grid2">
+
+      <div class="card">
+        <h2>Wi-Fi</h2>
+        <div class="wifi-cur" id="wifi-current">—</div>
+        <div class="row mt10">
+          <button id="btn-wifi-scan">Scan</button>
+          <button id="btn-wifi-disconnect" hidden>Disconnect</button>
+        </div>
+        <ul class="networks" id="wifi-networks"></ul>
+        <div id="wifi-join-form" hidden>
+          <p class="meta mb6" id="wifi-join-ssid"></p>
+          <input type="password" id="wifi-password" placeholder="Password" autocomplete="new-password">
+          <div class="row mt8">
+            <button id="btn-wifi-join" class="btn-accent">Join</button>
+            <button id="btn-wifi-cancel" class="btn-outline">Cancel</button>
+          </div>
+        </div>
+        <p class="meta" id="wifi-meta">not loaded</p>
+      </div>
+
+      <div class="card">
+        <h2>Bluetooth</h2>
+        <div class="row">
+          <button id="btn-bt-power">Power</button>
+          <button id="btn-bt-scan">Scan 8s</button>
+        </div>
+        <ul class="devices" id="bt-devices"></ul>
+        <p class="meta" id="bt-meta">not loaded</p>
+      </div>
+
     </div>
-    <ul class="devices" id="bt-devices"></ul>
-    <div class="meta" id="bt-meta">not loaded</div>
+  </section>
+
+  <!-- ─── SYSTEM ──────────────────────────────────────── -->
+  <section id="tab-system" class="tabpanel" hidden role="tabpanel">
+    <div class="grid2">
+
+      <div class="card">
+        <h2>Status</h2>
+        <dl class="kv" id="sys-kv"></dl>
+        <div class="bars">
+          <div class="bar"><span>Memory</span><progress id="bar-mem" max="100" value="0"></progress><b id="mem-val">—</b></div>
+          <div class="bar"><span>Disk</span><progress id="bar-disk" max="100" value="0"></progress><b id="disk-val">—</b></div>
+        </div>
+        <p class="meta warn" id="sys-warn" hidden></p>
+      </div>
+
+      <div class="card">
+        <h2>Library</h2>
+        <dl class="kv" id="lib-kv"></dl>
+        <div class="services" id="lib-services"></div>
+        <button id="btn-rescan" class="btn-outline wide">Rescan minidlna</button>
+      </div>
+
+    </div>
   </section>
 
 </main>
 
 <div id="toast" class="toast" hidden></div>
-
 <script src="/app.js"></script>
 </body>
 </html>

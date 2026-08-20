@@ -18,7 +18,7 @@ from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from api import audio, bluetooth, library, mpd, system  # noqa: E402
+from api import audio, bluetooth, library, mpd, system, wifi  # noqa: E402
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 MAX_BODY = 64 * 1024
@@ -46,8 +46,6 @@ def _overview(_body):
     try:
         out["player"] = mpd.player()
     except Exception as exc:  # noqa: BLE001
-        # One unreadable tag must not blank the whole poll — the other three
-        # panels are still good data.
         out["player"] = None
         out["player_error"] = str(exc)
     return out
@@ -61,7 +59,8 @@ GET_ROUTES = {
     "/api/player": lambda _b: mpd.player(),
     "/api/player/queue": lambda q: {"queue": mpd.queue()},
     "/api/library/browse": lambda q: mpd.browse(q.get("path", "")),
-    "/api/bluetooth": lambda _b: bluetooth.status(),
+    "/api/wifi": lambda _b: wifi.status(),
+    "/api/wifi/scan": lambda _b: wifi.scan(),
 }
 
 POST_ROUTES = {
@@ -81,6 +80,10 @@ POST_ROUTES = {
     "/api/bluetooth/action": lambda b: bluetooth.action(
         str(b.get("action", "")), str(b.get("mac", ""))
     ),
+    "/api/wifi/connect": lambda b: wifi.connect(
+        str(b.get("ssid", "")), b.get("password") or None
+    ),
+    "/api/wifi/disconnect": lambda _b: wifi.disconnect(),
 }
 
 
@@ -88,17 +91,15 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "PiDashboard/1.0"
     protocol_version = "HTTP/1.1"
 
-    def do_GET(self):  # noqa: N802 - BaseHTTPRequestHandler API
+    def do_GET(self):  # noqa: N802
         parsed = urlparse(self.path)
         if parsed.path in GET_ROUTES:
-            # urlparse+parse_qs also handles the percent-decoding that browse
-            # paths need — folder names contain spaces, '&' and '#'.
             query = {k: v[0] for k, v in parse_qs(parsed.query).items() if v}
             self._dispatch(GET_ROUTES[parsed.path], query)
         else:
             self._serve_static(parsed.path)
 
-    def do_POST(self):  # noqa: N802 - BaseHTTPRequestHandler API
+    def do_POST(self):  # noqa: N802
         path = self.path.split("?", 1)[0]
         handler = POST_ROUTES.get(path)
         if handler is None:
@@ -121,9 +122,6 @@ class Handler(BaseHTTPRequestHandler):
         except OSError as exc:
             self._send_json({"error": f"unavailable: {exc}"}, 503)
         except Exception as exc:  # noqa: BLE001
-            # Anything unforeseen still owes the client a reply: letting it
-            # escape kills the worker thread and resets the connection, which
-            # the browser reports as a bare network error with no diagnosis.
             traceback.print_exc()
             self._send_json(
                 {"error": f"internal error: {type(exc).__name__}: {exc}"}, 500
@@ -153,8 +151,6 @@ class Handler(BaseHTTPRequestHandler):
     def _serve_static(self, path):
         rel = path.lstrip("/") or "index.html"
         target = os.path.realpath(os.path.join(STATIC_DIR, rel))
-        # realpath collapses ../ and resolves symlinks, so this prefix check is
-        # what keeps the handler inside static/.
         if not target.startswith(STATIC_DIR + os.sep) or not os.path.isfile(target):
             self._send_json({"error": "not found"}, 404)
             return
@@ -175,7 +171,6 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(payload)
 
     def log_message(self, fmt, *args):
-        # journald already timestamps; keep one terse line per request.
         sys.stderr.write("%s %s\n" % (self.address_string(), fmt % args))
 
 

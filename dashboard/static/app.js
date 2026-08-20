@@ -3,18 +3,29 @@
 const $ = (id) => document.getElementById(id);
 const POLL_MS = 2000;
 
-// Slider drags must not be yanked back by an in-flight poll; while the user
-// holds one, the poll skips writing that control.
 let holding = null;
-// Which slice of the queue is currently rendered, so the poll can tell whether
-// a refetch is actually needed. `length` is MPD's playlist_length, not the
-// window size.
 let queueWindow = { length: -1, start: -1, end: -1 };
 const invalidateQueue = () => { queueWindow = { length: -1, start: -1, end: -1 }; };
 let queueFetchedAt = 0;
 
-// ---------- helpers ----------
+// ── Tab management ─────────────────────────────────────────────
+const _tabs   = document.querySelectorAll(".tab");
+const _panels = document.querySelectorAll(".tabpanel");
 
+function switchTab(name) {
+  _tabs.forEach((t) => {
+    const active = t.dataset.tab === name;
+    t.classList.toggle("active", active);
+    t.setAttribute("aria-selected", active ? "true" : "false");
+  });
+  _panels.forEach((p) => { p.hidden = p.id !== `tab-${name}`; });
+}
+
+_tabs.forEach((btn) =>
+  btn.addEventListener("click", () => switchTab(btn.dataset.tab))
+);
+
+// ── Helpers ────────────────────────────────────────────────────
 async function api(path, body) {
   const opts = body === undefined
     ? {}
@@ -73,16 +84,16 @@ function kv(el, rows) {
   }));
 }
 
-// ---------- renderers ----------
+// ── Renderers ──────────────────────────────────────────────────
 
 function renderSystem(s) {
   kv($("sys-kv"), [
-    ["Host", s.hostname],
-    ["Address", s.ip || "—"],
-    ["Model", (s.model || "").replace(/^Raspberry Pi /, "Pi ")],
-    ["Uptime", uptime(s.uptime)],
+    ["Host",     s.hostname],
+    ["Address",  s.ip || "—"],
+    ["Model",    (s.model || "").replace(/^Raspberry Pi /, "Pi ")],
+    ["Uptime",   uptime(s.uptime)],
     ["CPU temp", s.cpu_temp == null ? "—" : `${s.cpu_temp} °C`],
-    ["Load", s.load.map((n) => n.toFixed(2)).join("  ")],
+    ["Load",     s.load.map((n) => n.toFixed(2)).join("  ")],
   ]);
 
   const mem = s.memory.total ? (s.memory.used / s.memory.total) * 100 : 0;
@@ -93,9 +104,6 @@ function renderSystem(s) {
   $("bar-disk").value = disk;
   $("disk-val").textContent = `${bytes(s.disk.free)} free`;
 
-  // A live undervoltage means the board is browning out right now — that is a
-  // different severity from "it happened once since boot", so it gets the
-  // header pill and a red banner, not a grey footnote.
   const t = s.throttled;
   const now = [];
   const past = [];
@@ -110,21 +118,20 @@ function renderSystem(s) {
   warn.hidden = now.length === 0 && past.length === 0;
   warn.classList.toggle("critical", now.length > 0);
   warn.textContent = now.length
-    ? `${now.join(" · ")} — check the 5 V supply and USB load (${t.bits})`
+    ? `${now.join(" · ")} — check the 5 V supply (${t.bits})`
     : past.join(" · ");
   $("power").hidden = now.length === 0;
 }
 
 function renderLibrary(l) {
   kv($("lib-kv"), [
-    ["Tracks", l.tracks.toLocaleString()],
+    ["Tracks",  l.tracks.toLocaleString()],
     ["Artists", l.artists == null ? "—" : l.artists.toLocaleString()],
-    ["Albums", l.albums == null ? "—" : l.albums.toLocaleString()],
-    ["Size", bytes(l.bytes)],
+    ["Albums",  l.albums  == null ? "—" : l.albums.toLocaleString()],
+    ["Size",    bytes(l.bytes)],
     ["Indexed", l.scanned_at ? new Date(l.scanned_at * 1000).toLocaleString() : "—"],
-    ["Source", l.source],
+    ["Source",  l.source],
   ]);
-
   $("lib-services").replaceChildren(...Object.entries(l.services).map(([name, state]) => {
     const el = document.createElement("span");
     el.className = "svc";
@@ -135,6 +142,8 @@ function renderLibrary(l) {
 }
 
 function renderPlayer(p) {
+  document.body.classList.toggle("playing", Boolean(p && p.state === "play"));
+
   if (!p) {
     $("np-title").textContent = "MPD unavailable";
     $("np-artist").textContent = "";
@@ -143,24 +152,30 @@ function renderPlayer(p) {
     return;
   }
   const t = p.track;
-  $("np-title").textContent = t.title || (p.playlist_length ? "—" : "queue empty");
+  $("np-title").textContent  = t.title  || (p.playlist_length ? "—" : "queue empty");
   $("np-artist").textContent = t.artist || "";
-  $("np-album").textContent = [t.album, t.date].filter(Boolean).join(" · ");
-  $("btn-toggle").innerHTML = p.state === "play" ? "&#9208;" : "&#9205;";
+  $("np-album").textContent  = [t.album, t.date].filter(Boolean).join(" · ");
+
+  const icon = $("icon-toggle");
+  if (p.state === "play") {
+    icon.innerHTML = '<path d="M6 19h4V5H6zm8-14v14h4V5z"/>';
+  } else {
+    icon.innerHTML = '<path d="M8 5v14l11-7z"/>';
+  }
 
   const seek = $("seek");
   seek.disabled = !p.duration;
   if (holding !== "seek") {
     seek.value = p.duration ? Math.round((p.elapsed / p.duration) * 1000) : 0;
   }
-  $("np-elapsed").textContent = clock(p.elapsed);
+  $("np-elapsed").textContent  = clock(p.elapsed);
   $("np-duration").textContent = clock(p.duration);
 
   const bits = [p.state];
   if (p.bitrate) bits.push(`${p.bitrate} kbps`);
-  if (p.audio) bits.push(p.audio);
+  if (p.audio)   bits.push(p.audio);
   if (p.playlist_length) bits.push(`${p.song_pos + 1}/${p.playlist_length}`);
-  if (p.error) bits.push(`error: ${p.error}`);
+  if (p.error)   bits.push(`error: ${p.error}`);
   $("np-meta").textContent = bits.join("  ·  ");
 
   if (holding !== "vol-mpd" && p.volume >= 0) {
@@ -172,9 +187,8 @@ function renderPlayer(p) {
 }
 
 function renderAudio(a) {
-  const row = $("vol-alsa-row");
   const has = a.control !== null && a.level !== null;
-  row.hidden = !has;
+  $("vol-alsa-row").hidden = !has;
   $("btn-mute").hidden = !has;
   if (has && holding !== "vol-alsa") {
     $("vol-alsa").value = a.level;
@@ -190,7 +204,7 @@ function renderAudio(a) {
 }
 
 function renderQueue(songs, pos) {
-  $("queue-count").textContent = songs.length ? `(${songs.length})` : "";
+  $("queue-count").textContent = songs.length ? `${songs.length}` : "";
   $("queue").replaceChildren(...songs.map((s) => {
     const li = document.createElement("li");
     li.className = s.pos === pos ? "active" : "";
@@ -198,10 +212,10 @@ function renderQueue(songs, pos) {
     const n = document.createElement("span");
     n.className = "n";
     n.textContent = s.pos + 1;
-    const t = document.createElement("span");
-    t.className = "t";
-    t.textContent = s.artist ? `${s.artist} — ${s.title}` : s.title;
-    li.append(n, t);
+    const t2 = document.createElement("span");
+    t2.className = "t";
+    t2.textContent = s.artist ? `${s.artist} — ${s.title}` : s.title;
+    li.append(n, t2);
     return li;
   }));
 }
@@ -211,12 +225,12 @@ function renderBluetooth(b) {
   $("bt-meta").textContent = c.available
     ? `${c.name || "controller"} · ${c.powered ? "powered" : "off"}${c.discovering ? " · scanning" : ""}`
     : "no bluetooth controller";
-  $("btn-bt-power").textContent = c.powered ? "Power off" : "Power on";
-  $("btn-bt-power").dataset.on = c.powered ? "1" : "0";
-  $("btn-bt-scan").disabled = !c.powered;
+  $("btn-bt-power").textContent  = c.powered ? "Power off" : "Power on";
+  $("btn-bt-power").dataset.on   = c.powered ? "1" : "0";
+  $("btn-bt-scan").disabled      = !c.powered;
 
   $("bt-devices").replaceChildren(...b.devices.map((d) => {
-    const li = document.createElement("li");
+    const li  = document.createElement("li");
     const dot = document.createElement("span");
     dot.className = `dot${d.connected ? " on" : ""}`;
     const name = document.createElement("span");
@@ -226,27 +240,24 @@ function renderBluetooth(b) {
     mac.className = "mac";
     mac.textContent = d.mac;
     const btn = document.createElement("button");
-    btn.className = "small";
+    btn.className = "btn-sm";
     btn.textContent = d.connected ? "Disconnect" : d.paired ? "Connect" : "Pair";
-    btn.dataset.mac = d.mac;
+    btn.dataset.mac    = d.mac;
     btn.dataset.action = d.connected ? "disconnect" : d.paired ? "connect" : "pair";
     li.append(dot, name, mac, btn);
     return li;
   }));
 }
 
-// ---------- polling ----------
+// ── Polling ────────────────────────────────────────────────────
 
 async function refreshQueue(pos, playlistLength) {
   const { queue } = await api("/api/player/queue");
   renderQueue(queue, pos);
-  // Track the window MPD actually returned. Comparing against queue.length
-  // would never match playlist_length once the window caps at 200, which
-  // silently turned the 2 s tick into a 32 KB refetch every time.
   queueWindow = {
     length: playlistLength,
     start: queue.length ? queue[0].pos : -1,
-    end: queue.length ? queue[queue.length - 1].pos : -1,
+    end:   queue.length ? queue[queue.length - 1].pos : -1,
   };
   queueFetchedAt = Date.now();
 }
@@ -262,17 +273,14 @@ async function poll() {
 
     const p = all.player;
     if (p) {
-      // Refetch only when the queue changed length, the current song moved
-      // outside the loaded window, or the window went stale.
       const outsideWindow = p.song_pos >= 0 &&
         (p.song_pos < queueWindow.start || p.song_pos > queueWindow.end);
       if (queueWindow.length !== p.playlist_length || outsideWindow ||
           Date.now() - queueFetchedAt > 30000) {
         await refreshQueue(p.song_pos, p.playlist_length);
       } else {
-        document.querySelectorAll("#queue li").forEach((li) => {
-          li.classList.toggle("active", Number(li.dataset.pos) === p.song_pos);
-        });
+        document.querySelectorAll("#queue li").forEach((li) =>
+          li.classList.toggle("active", Number(li.dataset.pos) === p.song_pos));
       }
     }
   } catch (err) {
@@ -282,23 +290,18 @@ async function poll() {
 }
 
 async function act(fn) {
-  try {
-    await fn();
-  } catch (err) {
-    toast(err.message, "bad");
-  }
+  try { await fn(); } catch (err) { toast(err.message, "bad"); }
   poll();
 }
 
-
-// ---------- browse ----------
+// ── Browse ─────────────────────────────────────────────────────
 
 let browsePath = "";
 
 function renderCrumbs(path) {
   const crumbs = $("crumbs");
-  const parts = path ? path.split("/") : [];
-  const nodes = [];
+  const parts  = path ? path.split("/") : [];
+  const nodes  = [];
 
   const crumb = (label, target, isHere) => {
     if (isHere) {
@@ -316,7 +319,7 @@ function renderCrumbs(path) {
   nodes.push(crumb("Library", "", parts.length === 0));
   parts.forEach((part, i) => {
     const sep = document.createElement("span");
-    sep.className = "sep";
+    sep.className = "sep-c";
     sep.textContent = "/";
     nodes.push(sep, crumb(part, parts.slice(0, i + 1).join("/"), i === parts.length - 1));
   });
@@ -331,17 +334,17 @@ function renderTree(data) {
     const up = document.createElement("li");
     up.className = "dir";
     up.dataset.dir = data.parent;
-    up.innerHTML = '<span class="ico">&#8617;</span><span class="label">..</span>';
+    up.innerHTML = '<span class="ico">↩</span><span class="label">..</span>';
     rows.push(up);
   }
 
   for (const d of data.directories) {
-    const li = document.createElement("li");
+    const li  = document.createElement("li");
     li.className = "dir";
     li.dataset.dir = d.path;
     const ico = document.createElement("span");
     ico.className = "ico";
-    ico.textContent = "\u25B8";
+    ico.textContent = "▸";
     const label = document.createElement("span");
     label.className = "label";
     label.textContent = d.name;
@@ -350,11 +353,11 @@ function renderTree(data) {
   }
 
   for (const f of data.files) {
-    const li = document.createElement("li");
+    const li  = document.createElement("li");
     li.dataset.file = f.path;
     const ico = document.createElement("span");
     ico.className = "ico";
-    ico.textContent = "\u266A";
+    ico.textContent = "♩";
     const label = document.createElement("span");
     label.className = "label";
     label.textContent = f.artist ? `${f.artist} — ${f.title || f.name}` : f.title || f.name;
@@ -362,7 +365,7 @@ function renderTree(data) {
     dur.className = "dur";
     dur.textContent = f.time ? clock(f.time) : "";
     const add = document.createElement("button");
-    add.className = "small";
+    add.className = "btn-sm";
     add.textContent = "+";
     add.title = "Add to queue";
     add.dataset.add = f.path;
@@ -387,14 +390,16 @@ async function browse(path) {
     renderTree(data);
     const atRoot = data.path === "";
     $("btn-folder-play").disabled = atRoot;
-    $("btn-folder-add").disabled = atRoot;
-    $("browse-meta").textContent =
+    $("btn-folder-add").disabled  = atRoot;
+    $("browse-meta").textContent  =
       `${data.directories.length} folders · ${data.files.length} tracks` +
       (atRoot ? "  ·  open a folder to queue it" : `  ·  ${data.path}`);
   } catch (err) {
     $("browse-meta").textContent = err.message;
   }
 }
+
+// ── Wiring: browse + queue ─────────────────────────────────────
 
 $("tree").addEventListener("click", (ev) => {
   const addBtn = ev.target.closest("button[data-add]");
@@ -428,11 +433,13 @@ $("btn-folder-add").addEventListener("click", () => act(async () => {
   toast(`queued ${browsePath}`);
 }));
 
-// ---------- wiring ----------
+// ── Wiring: player ─────────────────────────────────────────────
 
-document.querySelectorAll(".transport button").forEach((btn) => {
-  btn.addEventListener("click", () =>
-    act(() => api("/api/player/command", { command: btn.dataset.cmd })));
+document.querySelectorAll(".transport .tbtn").forEach((btn) => {
+  if (btn.dataset.cmd) {
+    btn.addEventListener("click", () =>
+      act(() => api("/api/player/command", { command: btn.dataset.cmd })));
+  }
 });
 
 $("queue").addEventListener("click", (ev) => {
@@ -452,19 +459,19 @@ $("btn-rescan").addEventListener("click", () => act(async () => {
 
 function bindSlider(id, onCommit, onInput) {
   const el = $(id);
-  const hold = () => { holding = id; };
+  const hold    = () => { holding = id; };
   const release = () => { holding = null; };
   el.addEventListener("pointerdown", hold);
-  el.addEventListener("keydown", hold);
-  el.addEventListener("input", () => { hold(); onInput(Number(el.value)); });
+  el.addEventListener("keydown",     hold);
+  el.addEventListener("input",  () => { hold(); onInput(Number(el.value)); });
   el.addEventListener("change", () => {
     const value = Number(el.value);
     release();
     act(() => onCommit(value));
   });
-  el.addEventListener("pointerup", release);
+  el.addEventListener("pointerup",     release);
   el.addEventListener("pointercancel", release);
-  el.addEventListener("blur", release);
+  el.addEventListener("blur",          release);
 }
 
 bindSlider("vol-mpd",
@@ -484,6 +491,8 @@ bindSlider("seek",
 
 $("btn-mute").addEventListener("click", () =>
   act(() => api("/api/audio/mute", { muted: $("btn-mute").textContent === "Mute" })));
+
+// ── Wiring: bluetooth ──────────────────────────────────────────
 
 $("btn-bt-power").addEventListener("click", () =>
   act(() => api("/api/bluetooth/power", { on: $("btn-bt-power").dataset.on !== "1" })));
@@ -519,17 +528,161 @@ $("bt-devices").addEventListener("click", (ev) => {
   });
 });
 
-// Bluetooth is polled lazily: bluetoothctl is slow and the state rarely moves.
 async function loadBluetooth() {
-  try {
-    renderBluetooth(await api("/api/bluetooth"));
-  } catch (err) {
-    $("bt-meta").textContent = err.message;
+  try { renderBluetooth(await api("/api/bluetooth")); }
+  catch (err) { $("bt-meta").textContent = err.message; }
+}
+
+// ── WiFi ───────────────────────────────────────────────────────
+
+function sigBars(pct) {
+  return [20, 45, 65, 82].map((t) => (pct >= t ? "\u2588" : "\u2591")).join("");
+}
+
+let wifiJoinSsid = "";
+
+function renderWifiStatus(s) {
+  const el = $("wifi-current");
+  if (s.ssid) {
+    el.innerHTML =
+      `<span class="wifi-ssid">${s.ssid}</span>` +
+      `<span class="wifi-bars active">${sigBars(s.signal ?? 0)}</span>` +
+      (s.ip ? ` <span class="meta" style="margin:0">${s.ip}</span>` : "");
+    $("btn-wifi-disconnect").hidden = false;
+  } else {
+    el.textContent = s.state === "disconnected" ? "not connected" : s.state;
+    $("btn-wifi-disconnect").hidden = true;
   }
 }
 
+function renderWifiNetworks(networks) {
+  $("wifi-networks").replaceChildren(...networks.map((n) => {
+    const li = document.createElement("li");
+
+    const bars = document.createElement("span");
+    bars.className = "wifi-bars" + (n.active ? " active" : "");
+    bars.textContent = sigBars(n.signal);
+
+    const ssid = document.createElement("span");
+    ssid.className = "ssid";
+    ssid.textContent = n.ssid;
+
+    const lock = document.createElement("span");
+    lock.className = "lock";
+    lock.textContent = n.security ? "🔒" : "";
+
+    const btn = document.createElement("button");
+    btn.className = "btn-sm";
+    if (n.active) {
+      btn.textContent = "Connected";
+      btn.disabled = true;
+    } else {
+      btn.textContent = n.saved ? "Connect" : "Join";
+      btn.dataset.ssid    = n.ssid;
+      btn.dataset.saved   = n.saved ? "1" : "0";
+      btn.dataset.secured = n.security ? "1" : "0";
+    }
+
+    li.append(bars, ssid, lock, btn);
+    return li;
+  }));
+}
+
+function showJoinForm(ssid, saved) {
+  wifiJoinSsid = ssid;
+  $("wifi-join-ssid").textContent = saved
+    ? `${ssid} — leave blank to use saved credentials`
+    : ssid;
+  $("wifi-password").value = "";
+  $("wifi-join-form").hidden = false;
+  $("wifi-password").focus();
+}
+
+function hideJoinForm() {
+  $("wifi-join-form").hidden = true;
+  wifiJoinSsid = "";
+  $("wifi-password").value = "";
+}
+
+async function loadWifi() {
+  try {
+    renderWifiStatus(await api("/api/wifi"));
+    $("wifi-meta").textContent = "";
+  } catch (err) { $("wifi-meta").textContent = err.message; }
+}
+
+$("btn-wifi-scan").addEventListener("click", async () => {
+  const btn = $("btn-wifi-scan");
+  btn.disabled = true; btn.textContent = "Scanning…";
+  $("wifi-meta").textContent = "scanning…";
+  hideJoinForm();
+  try {
+    const data = await api("/api/wifi/scan");
+    renderWifiStatus(data.status);
+    renderWifiNetworks(data.networks);
+    $("wifi-meta").textContent = `${data.networks.length} network${data.networks.length === 1 ? "" : "s"} found`;
+  } catch (err) { $("wifi-meta").textContent = err.message; }
+  finally { btn.textContent = "Scan"; btn.disabled = false; }
+});
+
+$("btn-wifi-disconnect").addEventListener("click", () => act(async () => {
+  $("btn-wifi-disconnect").disabled = true;
+  try {
+    renderWifiStatus(await api("/api/wifi/disconnect", {}));
+    $("wifi-networks").replaceChildren();
+    $("wifi-meta").textContent = "disconnected";
+  } finally { $("btn-wifi-disconnect").disabled = false; }
+}));
+
+$("wifi-networks").addEventListener("click", (ev) => {
+  const btn = ev.target.closest("button[data-ssid]");
+  if (!btn || btn.disabled) return;
+  const ssid    = btn.dataset.ssid;
+  const saved   = btn.dataset.saved   === "1";
+  const secured = btn.dataset.secured === "1";
+  if (!secured || saved) {
+    hideJoinForm();
+    btn.disabled = true; btn.textContent = "…";
+    act(async () => {
+      try {
+        renderWifiStatus(await api("/api/wifi/connect", { ssid }));
+        $("wifi-meta").textContent = `connected to ${ssid}`;
+        btn.textContent = "Connected";
+      } catch (err) {
+        btn.disabled = false;
+        btn.textContent = saved ? "Connect" : "Join";
+        throw err;
+      }
+    });
+  } else {
+    showJoinForm(ssid, false);
+  }
+});
+
+$("btn-wifi-join").addEventListener("click", () => {
+  if (!wifiJoinSsid) return;
+  const ssid     = wifiJoinSsid;
+  const password = $("wifi-password").value || undefined;
+  hideJoinForm();
+  $("wifi-meta").textContent = `connecting to ${ssid}…`;
+  act(async () => {
+    renderWifiStatus(await api("/api/wifi/connect", { ssid, password }));
+    $("wifi-meta").textContent = `connected to ${ssid}`;
+  });
+});
+
+$("btn-wifi-cancel").addEventListener("click", hideJoinForm);
+$("wifi-password").addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter")  $("btn-wifi-join").click();
+  if (ev.key === "Escape") hideJoinForm();
+});
+
+// ── Boot ───────────────────────────────────────────────────────
+
 poll();
 loadBluetooth();
+loadWifi();
 browse("");
-setInterval(poll, POLL_MS);
+setInterval(poll,          POLL_MS);
 setInterval(loadBluetooth, 20000);
+setInterval(loadWifi,      30000);

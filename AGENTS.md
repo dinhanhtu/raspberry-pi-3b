@@ -1,7 +1,11 @@
-<!-- BEGIN AI-WORKSPACE MANAGED -->
+<!-- em-managed: sha256=c50425b7716f0d21ecd6c437635ec89ee6b5592cd067494a05a0c2592f614630 -->  <!-- do not edit: rewritten by `em init`; project rules belong in AGENTS.project.md -->
 # AI Workspace (AIW)
 
 SDD-driven development workspace with dashboard, task tracking, worktree isolation, and multi-agent orchestration.
+
+> **This file is em-managed — `em init` overwrites it whenever em ships new
+> rules.** Project-specific rules live in `AGENTS.project.md` beside it.
+> **Read `AGENTS.project.md` first**; where the two disagree, it wins.
 
 ## Suggest Better Options
 
@@ -16,7 +20,7 @@ Every new idea or feature follows this pipeline — capture it, index it, plan i
 3. **Plan (gated)** — `/sdd-feature <idea>` -> specify -> plan -> tasks, with the artifact gate between phases (blocks empty/stub phases); stops at tasks for review. Output: `specs/<slug>/{spec,plan,tasks}.md`.
 4. **Implement & track** — import to the board (`import_tasks({ slug: "<slug>" })` MCP tool), then `/sdd-implement <slug>` (or the War Room for role-based runs). Status/time/tokens are tracked in `lifecycle.db`; run features in parallel via git worktrees (see Parallel Feature Implementation below).
 
-Right-sizing (enforced): `/sdd-feature` runs a Step 0 triage that sizes the change into a lane (see `.ai-workspace/specify/memory/triage-rules.md`) and routes it — **XS** (<=2 lines, <=1 file, no behavior change) skips `specs/` (direct edit + one tracked row, `lane=XS`); **S** (<=~40 lines, <=3 files, single responsibility, no schema/interface change) produces one `change.md` only; **M/L** runs the full specify->plan->tasks chain above. The chosen lane is recorded on the tracked row (`update_task(lane)`) and is human-overridable. Bugfixes may still use `/sdd-fix`.
+Right-sizing (enforced): `/sdd-feature` runs a Step 0 triage that sizes the change into a lane (see `.em-sdd/specify/memory/triage-rules.md`) and routes it — **XS** (<=2 lines, <=1 file, no behavior change) skips `specs/` (direct edit + one tracked row, `lane=XS`); **S** (<=~40 lines, <=3 files, single responsibility, no schema/interface change) produces one `change.md` only; **M/L** runs the full specify->plan->tasks chain above. The chosen lane is recorded on the tracked row (`update_task(lane)`) and is human-overridable. Bugfixes may still use `/sdd-fix`.
 
 # AI Coding Rules
 
@@ -127,7 +131,7 @@ Push back when a plan hides risk or a claim is wrong — name the risk, show the
 
 ## Code Quality
 
-**Full rules: `.ai-workspace/code-quality.md`** (single source of truth — read it before any implementation).
+**Full rules: `.em-sdd/code-quality.md`** (single source of truth — read it before any implementation).
 
 Summary: follow project style exactly; write/run tests for every change; keep files small (~200 lines max with multiple responsibilities); reuse existing components before creating new ones; match designs pixel-perfect; delete unused imports and balance all delimiters; stay in task scope; comments explain WHY, not WHAT.
 
@@ -189,7 +193,4 @@ All responses default to **action-only mode** — emit code, tool calls, diffs, 
 
 **In explain mode:** Lead with code/output first, then ≤3 sentences of concise rationale. Never reverse this order.
 
-**Rule source:** `.ai-workspace/rules.json` → `output_mode`
-<!-- END AI-WORKSPACE MANAGED -->
-
-<!-- Your customizations below — this section is preserved on `em init` -->
+**Rule source:** `.em-sdd/rules.json` → `output_mode`
