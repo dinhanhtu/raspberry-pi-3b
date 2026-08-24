@@ -390,7 +390,7 @@ write_files:
         type    "alsa"
         name    "USB DAC"
         device  "default"
-        mixer_type "software"
+        mixer_type "none"
     }
 - path: /etc/upmpdcli.conf
   permissions: '0644'
