@@ -1,5 +1,5 @@
-<!-- em-managed: sha256=c50425b7716f0d21ecd6c437635ec89ee6b5592cd067494a05a0c2592f614630 -->  <!-- do not edit: rewritten by `em init`; project rules belong in AGENTS.project.md -->
-# AI Workspace (AIW)
+<!-- em-managed: sha256=47a92d9ec48f01e228077aa362151964b6476a4802b727bec1f4c2e35af57ffd -->  <!-- do not edit: rewritten by `em init`; project rules belong in AGENTS.project.md -->
+# em
 
 SDD-driven development workspace with dashboard, task tracking, worktree isolation, and multi-agent orchestration.
 

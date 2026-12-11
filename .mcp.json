@@ -2,34 +2,89 @@
   "mcpServers": {
     "project-hub": {
       "command": "em",
-      "args": ["mcp"],
+      "args": [
+        "mcp"
+      ],
       "env": {
         "PROJECT_ROOT": "."
       }
     },
     "playwright": {
       "command": "npx",
-      "args": ["-y", "@playwright/mcp@latest"]
+      "args": [
+        "-y",
+        "@playwright/mcp@latest"
+      ]
     },
     "context7": {
       "command": "npx",
-      "args": ["-y", "@upstash/context7-mcp"]
+      "args": [
+        "-y",
+        "@upstash/context7-mcp"
+      ]
     },
     "serena": {
       "command": "serena",
-      "args": ["start-mcp-server", "--context=claude-code", "--project-from-cwd"]
+      "args": [
+        "start-mcp-server",
+        "--context=claude-code",
+        "--project-from-cwd"
+      ]
     },
     "memory": {
       "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-memory"]
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-memory"
+      ]
     },
     "filesystem": {
       "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-filesystem", "."]
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem",
+        "."
+      ]
     },
     "sequential-thinking": {
       "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-sequential-thinking"]
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-sequential-thinking"
+      ]
+    },
+    "agent-comms": {
+      "command": "sh",
+      "args": [
+        "-c",
+        "node \"$HOME/.pi/agent/npm/node_modules/agent-comms/dist/bridges/mcp/run.js\""
+      ]
+    },
+    "ai-hub": {
+      "command": "ai-hub-server",
+      "args": [
+        "--mcp"
+      ]
+    },
+    "figlens": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@runkids/figlens",
+        "mcp",
+        "--root",
+        "."
+      ]
+    },
+    "em-router": {
+      "command": "em",
+      "args": [
+        "mcp-router"
+      ],
+      "env": {
+        "EM_SDD_MODEL": "sdd-assistant",
+        "EM_ROUTER_TIMEOUT": "15000"
+      }
     }
   }
 }
