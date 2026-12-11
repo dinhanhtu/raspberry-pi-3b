@@ -90,3 +90,7 @@ no-authentication caveat.
 ## Hardware
 
 Pi 3B, USB DAC preferred (ALSA auto-picks on boot), 3.5 mm jack fallback.
+
+## License
+
+[PolyForm Noncommercial 1.0.0](LICENSE): free to use, modify and share for any noncommercial purpose. Commercial use needs a separate license.
