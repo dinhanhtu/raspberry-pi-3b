@@ -61,6 +61,7 @@ GET_ROUTES = {
     "/api/library/browse": lambda q: mpd.browse(q.get("path", "")),
     "/api/wifi": lambda _b: wifi.status(),
     "/api/wifi/scan": lambda _b: wifi.scan(),
+    "/api/bluetooth": lambda _b: bluetooth.status(),
 }
 
 POST_ROUTES = {
