@@ -236,10 +236,28 @@
     return last;
   }
 
+  // The routes that switch a speaker or keep a delta need a run open, and only
+  // Measure used to open one: a chirp or a file chosen first was answered with
+  // "no alignment run in progress". Every entry point opens the run if it is
+  // not already open, and applies or drops it from there.
+  let running = false;
+
+  async function ensureRun() {
+    if (running) return null;
+    const begin = await post("/act/calibrate/begin", {});
+    if (!begin.ok) throw new Error(begin.err || "the run could not start");
+    if (!begin.listening || begin.listening.length === 0) {
+      throw new Error("no speaker is switched on");
+    }
+    running = true;
+    return begin;
+  }
+
   async function run() {
     go.disabled = true;
     apply.disabled = true;
     try {
+      running = false;
       const begin = await post("/act/calibrate/begin", {});
       if (!begin.ok) {
         say(begin.err || "the run could not start");
@@ -249,6 +267,7 @@
         say("no speaker is switched on");
         return;
       }
+      running = true;
       if (begin.playing) say("the player is stopped for the run and resumed on Apply.");
       // Plain http on a LAN address has no microphone API at all: the run is
       // open, so the file pickers below are the whole measurement.
@@ -282,6 +301,7 @@
         apply.disabled = false;
         return;
       }
+      running = false;
       publish(reply);
       let line =
         "the wired output now waits " + reply.stage_ms + " ms; every speaker took the difference.";
@@ -305,6 +325,7 @@
     if (!file) return;
     try {
       state(label, "reading");
+      await ensureRun();
       const solo = await post("/act/calibrate/solo", { label: label });
       if (!solo.ok) throw new Error(solo.err || "the speaker could not be soloed");
       const pcm = await decode(file);
@@ -335,6 +356,10 @@
     button.addEventListener("click", async function () {
       const label = button.getAttribute("data-cal-play");
       try {
+        const begin = await ensureRun();
+        if (begin && begin.playing) {
+          say("the player is stopped for the run and resumed on Apply.");
+        }
         const solo = await post("/act/calibrate/solo", { label: label });
         if (!solo.ok) throw new Error(solo.err || "the speaker could not be soloed");
         const reply = await post("/act/calibrate/play", { label: label });
