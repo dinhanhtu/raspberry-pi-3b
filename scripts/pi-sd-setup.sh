@@ -440,6 +440,27 @@ write_files:
         mixer_device = "default";
         mixer_control_name = "PCM";
     };
+- path: /etc/systemd/system/wifi-powersave-off.service
+  permissions: '0644'
+  content: |
+    [Unit]
+    Description=Turn WiFi power save off
+    Documentation=https://github.com/travis/raspberry-pi-3b
+    # The radio goes back to low power within seconds of an idle moment, and
+    # multicast then arrives late or not at all: an iPad's browse for
+    # _airplay._tcp.local times out and Control Center sits on "Loading..."
+    # forever, even though the Pi can still see the iPad. The service is a
+    # no-op on a box with no wlan0.
+    After=sys-subsystem-net-devices-wlan0.device
+    Wants=sys-subsystem-net-devices-wlan0.device
+
+    [Service]
+    Type=oneshot
+    RemainAfterExit=yes
+    ExecStart=-/sbin/iw dev wlan0 set power_save off
+
+    [Install]
+    WantedBy=multi-user.target
 - path: /opt/alsa-pick-output.sh
   permissions: '0755'
   content: |
@@ -525,7 +546,7 @@ $(sed 's/^/    /' "$UNIT_SRC")
     # list the Pi as an AirPlay speaker.
     apt-get install -y -o Dpkg::Options::=--force-confold \
         minidlna samba curl mpd mpc alsa-utils python3 bluez shairport-sync \
-        bluez-alsa-utils
+        bluez-alsa-utils iw
 
     # Optional UPnP renderer. Without it the Pi still serves DLNA and plays via
     # MPD; it just cannot be *targeted* by a control point. Never fatal.
@@ -555,6 +576,10 @@ $(sed 's/^/    /' "$UNIT_SRC")
     # AirPlay audio goes to ALSA "default", which alsa-pick-output points at the
     # USB DAC (or the jack) above — same output MPD and upmpdcli use.
     systemctl enable --now shairport-sync
+    # AirPlay and the dashboard are both found over mDNS, and the radio drops
+    # multicasts once it power-saves. Without this the Pi is invisible to an
+    # iPad even though everything is running and the subnet matches.
+    systemctl enable --now wifi-powersave-off.service
     # BlueALSA is the A2DP source a Bluetooth speaker is played to through a
     # plain ALSA PCM (no PulseAudio on this box); scripts/pi-bt-output.sh adds
     # the matching MPD output, one per speaker.

@@ -20,6 +20,17 @@ ssh "$TARGET" sudo bash -s <<'REMOTE'
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
+# mDNS is how an iPad finds the receiver: with the radio in power save, its
+# browse for _airplay._tcp.local times out and Control Center stays on
+# "Loading..." however correct the advert is. The flash path installs
+# wifi-powersave-off.service; this covers a Pi that is already flashed.
+iw dev wlan0 set power_save off
+if command -v nmcli >/dev/null 2>&1; then
+  con=$(nmcli -t -f NAME,TYPE con show --active | awk -F: '$2 ~ /wireless/ {print $1; exit}')
+  [ -n "$con" ] && nmcli connection modify "$con" 802-11-wireless.powersave 2
+fi
+iw dev wlan0 get power_save
+
 echo "==> build dependencies"
 apt-get update -qq
 # trixie moved systemd headers into systemd-dev; the guide warns to check the

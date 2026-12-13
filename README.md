@@ -52,6 +52,8 @@ sudo tailscale up          # authenticate
 # MPD:       raspberrypi.local:6600  (UPnP renderer: "RaspberryPi Player")
 # NAS:       smb://raspberrypi.local/music
 # AirPlay:   pick "RaspberryPi AirPlay" on the iPhone/iPad (shairport-sync)
+#            needs AirPlay 2: ./scripts/pi-airplay2.sh (Debian ships AirPlay 1,
+#            and iPadOS 18 no longer lists AirPlay 1 receivers at all)
 # Bluetooth: pair from the dashboard's Bluetooth tab (bluetooth.service)
 # Dashboard: http://raspberrypi.local:8080
 ```
@@ -133,6 +135,25 @@ minidlna and drive `bluetoothctl` and `amixer`. On the LAN there is no
 authentication - anyone who reaches `:8080` can drive the player and the Wi-Fi
 list - so keep the LAN open only where you trust the devices on it. Design and
 scope: `specs/001-topcoat-ssr-port/`.
+
+## AirPlay
+
+`./scripts/pi-airplay2.sh` builds AirPlay 2 (nqptp + shairport-sync) on the Pi;
+the packaged receiver is AirPlay 1 only, which iPadOS 18 and later do not list.
+
+Two things silently break discovery without reporting anything:
+
+- **WiFi power save.** The radio drops mDNS multicasts between bursts, so the
+  iPad's browse for `_airplay._tcp.local` times out and Control Center sits on
+  "Loading…" although the Pi can still see the iPad. The flash template installs
+  `wifi-powersave-off.service`; `pi-airplay2.sh` applies it to a Pi that is
+  already flashed. Check with `iw dev wlan0 get power_save` (must say `off`).
+- **A busy card.** MPD and AirPlay both open ALSA `default`. The dashboard's
+  delay stage releases it after 1.5 s of silence, so stop playback before
+  sending AirPlay; with MPD playing, shairport-sync cannot open the device.
+
+It is an audio-only receiver: an iPad lists it as a sound output, and screen
+mirroring to it is not supported by shairport-sync.
 
 ## Rebuild the DLNA playlist
 
