@@ -21,7 +21,6 @@ struct SinkRow {
     target: String,
     toggle: String,
     delay_ms: u32,
-    delay: String,
 }
 
 /// One MPD output: the card's pipe and one per speaker. MPD opens an enabled
@@ -38,6 +37,22 @@ struct OutputRow {
 #[route(GET)]
 pub async fn panel_route(cx: &Cx) -> Result<ViewHandle> {
     render(cx).await?.first().await
+}
+///
+/// GET /frag/audio/frames — the count that moves on every poll, in its own
+/// element so the panel around it stands still. The panel draws an empty span
+/// and this route fills it; the panel itself is rebuilt only when what it says
+/// changes. Without the split the panel's markup moved on every beat, so it was
+/// rebuilt on every beat, and a slider dragged in it snapped back under the
+/// finger that had just moved it.
+#[route(GET "./frames")]
+pub async fn frames_route(cx: &Cx) -> Result<ViewHandle> {
+    let _ = cx;
+    let airplay = crate::host::airplay::status();
+    let body = view! {
+        <span data-live="/frag/audio/frames" data-interval="5000">" " (airplay.frames) " frames so far."</span>
+    };
+    body.first().await
 }
 
 /// The panel body, shared by the polled endpoint and the page.
@@ -58,8 +73,6 @@ pub async fn render(cx: &Cx) -> Result<impl View> {
     let stage_tone = if stage.ready { "good" } else { "bad" };
     let stage_state = if stage.ready { "live" } else { "waiting" };
     let stage_error = stage.error.clone().unwrap_or_default();
-    let stage_delay = format!("{} ms", stage.shape.delay_ms);
-    let stage_level = format!("{}%", stage.shape.level);
     let airplay = crate::host::airplay::status();
     let airplay_state = if airplay.streaming {
         "streaming"
@@ -84,35 +97,22 @@ pub async fn render(cx: &Cx) -> Result<impl View> {
     let airplay_detail = if !airplay.streaming {
         "The receiver plays into a loopback; when AirPlay starts the router takes the card over and MPD stops.".to_string()
     } else if airplay.wired && live.is_empty() && dead.is_empty() {
-        format!(
-            "Playing to the wired output only — no Bluetooth sink is configured: {} frames so far.",
-            airplay.frames
-        )
+        "Playing to the wired output only — no Bluetooth sink is configured.".to_string()
     } else if airplay.wired && dead.is_empty() {
         format!(
-            "Playing to the wired output (delayed and levelled here) and to {}: {} frames so far.",
-            names(&live),
-            airplay.frames
+            "Playing to the wired output (delayed and levelled here) and to {}.",
+            names(&live)
         )
     } else if airplay.wired && live.is_empty() {
-        format!(
-            "Playing to the wired output only: {} not open. {} frames so far.",
-            names(&dead),
-            airplay.frames
-        )
+        format!("Playing to the wired output only: {} not open.", names(&dead))
     } else if airplay.wired {
         format!(
-            "Playing to the wired output and to {}; {} not open. {} frames so far.",
+            "Playing to the wired output and to {}; {} not open.",
             names(&live),
-            names(&dead),
-            airplay.frames
+            names(&dead)
         )
     } else if !live.is_empty() {
-        format!(
-            "Playing to {} only: the wired card is not open. {} frames so far.",
-            names(&live),
-            airplay.frames
-        )
+        format!("Playing to {} only: the wired card is not open.", names(&live))
     } else {
         "Streaming, but no output opened — see the error below.".to_string()
     };
@@ -128,7 +128,6 @@ pub async fn render(cx: &Cx) -> Result<impl View> {
                 target: if knobs.enabled { "0" } else { "1" }.to_string(),
                 toggle: if knobs.enabled { "Off" } else { "On" }.to_string(),
                 delay_ms: knobs.delay_ms,
-                delay: format!("{} ms", knobs.delay_ms),
             }
         })
         .collect();
@@ -212,6 +211,9 @@ pub async fn render(cx: &Cx) -> Result<impl View> {
             </div>
             <p class="muted small">
                 (airplay_detail)
+                if airplay.streaming {
+                    <span data-live="/frag/audio/frames" data-interval="5000"></span>
+                }
             </p>
             for row in &sink_rows {
                 <div class="row" style="margin-top:8px">

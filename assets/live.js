@@ -90,19 +90,56 @@
     // number and typing moves the slider, so the form posts what is on screen
     // even on a phone where a slider is hard to hit exactly. Setting the twin
     // programmatically fires no `input`, so this cannot loop.
+    function syncTwin(el) {
+        if (!el.dataset.pair || !el.form) return;
+        const twin = Array.from(el.form.elements).find(
+            (other) =>
+                other !== el &&
+                other instanceof HTMLInputElement &&
+                other.dataset.pair === el.dataset.pair &&
+                other.type !== el.type,
+        );
+        if (twin && twin.value !== el.value) twin.value = el.value;
+    }
+
+    // What the reader set but has not sent yet. A panel re-renders for reasons
+    // that have nothing to do with this control - a number that moves inside
+    // it, a toggle pressed somewhere else - and the server's old value would
+    // come back with the new markup, which is the value snapping away under
+    // the reader's hand. Keyed by the form's action and the field's name, so a
+    // value survives the node it was typed into.
+    const unsent = new Map();
+    const TEXTY = ["number", "text", "password", "email", "url", "tel", "range"];
+
+    function fieldKey(el) {
+        const form = el.form;
+        if (!form) return null;
+        return `${form.getAttribute("action") || form.action}|${el.name || el.dataset.pair || ""}`;
+    }
+
+    function keep(el) {
+        if (!TEXTY.includes(el.type)) return;
+        const key = fieldKey(el);
+        if (key) unsent.set(key, el.value);
+    }
+
+    function restore(root) {
+        for (const el of root.querySelectorAll("input")) {
+            const key = fieldKey(el);
+            if (!key || !unsent.has(key)) continue;
+            if (el.value === unsent.get(key)) continue;
+            el.value = unsent.get(key);
+            syncTwin(el);
+        }
+    }
+
     document.addEventListener(
         "input",
         (event) => {
             const el = event.target;
-            if (!(el instanceof HTMLInputElement) || !el.dataset.pair) return;
-            const twin = Array.from(el.form?.elements || []).find(
-                (other) =>
-                    other !== el &&
-                    other instanceof HTMLInputElement &&
-                    other.dataset.pair === el.dataset.pair &&
-                    other.type !== el.type,
-            );
-            if (twin && twin.value !== el.value) twin.value = el.value;
+            if (!(el instanceof HTMLInputElement)) return;
+            syncTwin(el);
+            keep(el);
         },
         true,
     );
@@ -149,6 +186,12 @@
                 location.reload();
             }
             return;
+        }
+        // The values just sent are the server's now: let its markup win from
+        // here on.
+        for (const el of form.querySelectorAll("input")) {
+            const key = fieldKey(el);
+            if (key) unsent.delete(key);
         }
         // The action changed state on the server, and not necessarily in this
         // form's own panel (a card switch re-renders every card): re-ask all of
@@ -199,6 +242,7 @@
             if (!fresh) return;
             lastMarkup.set(fresh, html);
             el.replaceWith(fresh);
+            if (unsent.size) restore(fresh);
         } catch (err) {
             // A poll that fails is not an error to show: the next tick retries,
             // and the visible numbers simply stop moving.
