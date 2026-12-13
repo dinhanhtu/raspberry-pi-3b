@@ -253,6 +253,13 @@ pub fn restart() {
     }
 }
 
+/// Let go of the card now, without touching the knobs — the AirPlay router
+/// takes the device over and needs it free immediately rather than after the
+/// delay stage's idle timeout.
+pub fn release() {
+    restart();
+}
+
 fn run(inner: Arc<Inner>) {
     let fifo = Path::new(FIFO);
     if let Some(parent) = fifo.parent() {

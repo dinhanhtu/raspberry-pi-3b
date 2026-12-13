@@ -38,6 +38,26 @@ pub async fn render(cx: &Cx) -> Result<impl View> {
     let stage_error = stage.error.clone().unwrap_or_default();
     let stage_delay = format!("{} ms", stage.shape.delay_ms);
     let stage_level = format!("{}%", stage.shape.level);
+    let airplay = crate::host::airplay::status();
+    let airplay_state = if airplay.streaming {
+        "streaming"
+    } else if airplay.running {
+        "idle"
+    } else {
+        "off"
+    };
+    let airplay_tone = if airplay.streaming { "good" } else { "" };
+    let airplay_detail = match (airplay.streaming, airplay.wired, airplay.bt) {
+        (false, _, _) => "The receiver plays into a loopback; when AirPlay starts the router takes the card over and MPD stops.".to_string(),
+        (true, true, true) => format!(
+            "Playing to the wired output (delayed and levelled here) and to the Bluetooth speaker: {} frames so far.",
+            airplay.frames
+        ),
+        (true, true, false) => "Playing to the wired output only: the Bluetooth speaker is not open.".to_string(),
+        (true, false, true) => "Playing to the Bluetooth speaker only: the wired card is not open.".to_string(),
+        (true, false, false) => "Streaming, but no output opened — see the error below.".to_string(),
+    };
+    let airplay_error = airplay.error.clone().unwrap_or_default();
     Ok(view! {
         <section class="card" data-live="/frag/audio" data-interval="5000">
             <div class="spread">
@@ -99,6 +119,16 @@ pub async fn render(cx: &Cx) -> Result<impl View> {
             </form>
             if !stage_error.is_empty() {
                 <p class="muted small">(stage_error)</p>
+            }
+            <div class="spread" style="margin-top:16px">
+                <span class="muted small">"AirPlay"</span>
+                badge(label: airplay_state, tone: airplay_tone)
+            </div>
+            <p class="muted small">
+                (airplay_detail)
+            </p>
+            if !airplay_error.is_empty() {
+                <p class="muted small">(airplay_error)</p>
             }
         </section>
     })

@@ -65,8 +65,20 @@ sudo install -d -m 0755 /var/lib/pi-dash
 if [ ! -p /run/pi-dash/card.pcm ]; then sudo rm -f /run/pi-dash/card.pcm; sudo mkfifo -m 0666 /run/pi-dash/card.pcm; fi
 # mkfifo mode is masked by the umask; MPD writes here as its own user.
 sudo chmod 0666 /run/pi-dash/card.pcm
-printf "d /run/pi-dash 0755 root root -\np /run/pi-dash/card.pcm 0666 root root -\nd /var/lib/pi-dash 0755 root root -\n" | sudo tee /etc/tmpfiles.d/pi-dash.conf >/dev/null
+# airplay.state is written by the receiver (its own user) and read by the
+# dashboard, whose unit has PrivateTmp and a root-only /run/pi-dash.
+printf "d /run/pi-dash 0755 root root -\np /run/pi-dash/card.pcm 0666 root root -\nf /run/pi-dash/airplay.state 0666 root root - 0\nd /var/lib/pi-dash 0755 root root -\n" | sudo tee /etc/tmpfiles.d/pi-dash.conf >/dev/null
 sudo systemd-tmpfiles --create /etc/tmpfiles.d/pi-dash.conf
+# A receiver restart ends whatever session it was in: without this the state
+# file could keep saying "AirPlay owns the outputs" with nothing playing.
+sudo install -d -m 0755 /etc/systemd/system/shairport-sync.service.d
+printf "[Service]\nExecStartPre=-/bin/sh -c \"echo 0 > /run/pi-dash/airplay.state\"\n" \
+    | sudo tee /etc/systemd/system/shairport-sync.service.d/pi-dash.conf >/dev/null
+sudo systemctl daemon-reload
+# The AirPlay router captures the loopback card, so the module has to be there
+# before the dashboard opens it. modules-load.d keeps it across reboots.
+printf "snd-aloop\n" | sudo tee /etc/modules-load.d/pi-dash.conf >/dev/null
+sudo modprobe snd-aloop 2>/dev/null || true
 # The Python server this replaces; it would fight for port 8080.
 sudo systemctl disable --now pi-dashboard.service 2>/dev/null || true
 sudo systemctl daemon-reload
@@ -77,5 +89,8 @@ rm -f /tmp/pi-dash.new /tmp/pi-dash.service
 sleep 1
 systemctl is-active pi-dash.service
 curl -fsS http://127.0.0.1:8080/ | grep -q "<title>pi-dash"
+if ! aplay -l 2>/dev/null | grep -q Loopback; then
+    echo "warning: no Loopback card — AirPlay fan-out will report arecord errors" >&2
+fi
 echo "serving on $(hostname).local:8080"
 '

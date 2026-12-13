@@ -21,6 +21,15 @@ fn main() {
             stage.level, stage.delay_ms
         );
     }
+    // AirPlay plays to both speakers through the loopback the receiver writes
+    // into; nothing else in the process knows about it.
+    host::airplay::start(host::airplay::Route {
+        capture: cfg.airplay_device.clone(),
+        bt: cfg.bt_sink.clone(),
+        mpd_host: cfg.mpd_host.clone(),
+        mpd_port: cfg.mpd_port,
+    });
+
     // topcoat::start reads HOST/PORT from the environment; the process is still
     // single-threaded here, so mutating it is sound.
     unsafe {

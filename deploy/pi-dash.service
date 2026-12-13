@@ -30,6 +30,10 @@ RuntimeDirectory=pi-dash
 RuntimeDirectoryMode=0755
 StateDirectory=pi-dash
 StateDirectoryMode=0755
+# The receiver writes /run/pi-dash/airplay.state from its own user, and a
+# RuntimeDirectory is recreated empty on every restart: recreate the file here
+# (after the directory, before the binary) with the mode that lets it write.
+ExecStartPre=+/bin/sh -c "install -m 0666 -o root -g root /dev/null /run/pi-dash/airplay.state"
 
 NoNewPrivileges=yes
 PrivateTmp=yes

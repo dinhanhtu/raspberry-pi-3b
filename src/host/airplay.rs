@@ -1,0 +1,550 @@
+// AirPlay fan-out: one receiver, two speakers.
+//
+// shairport-sync plays into a single ALSA device, and an ALSA `multi` has no
+// delay — but a Bluetooth speaker reaches you ~1 s after the wired one, so the
+// wired output has to be *held back* to line up. That is the same problem the
+// MPD path solves in `shape.rs`, so this module reuses its ring, gain and
+// knobs: shairport-sync writes into an ALSA loopback (`snd-aloop`), this thread
+// captures that loopback, and hands the very same bytes to `aplay -D default`
+// (delay + level, like the card output) and to `aplay -D bluealsa:…` (straight
+// through; the speaker's AVRCP volume is its own control).
+//
+// AirPlay takes the outputs over: when a sender begins to play, the delay
+// stage's card is released and MPD is stopped, so the A2DP transport and
+// `default` are free; when the sender's session ends, both go back. The
+// receiver's session is what decides that — its stream between tracks is
+// keep-alive noise, not silence, so the audio level cannot tell.
+//
+// A sink never blocks this thread: `aplay`'s pipe is non-blocking and each sink
+// keeps at most 100 ms of frames. A Bluetooth link that stalls drops its own
+// frames (and is re-opened) instead of freezing the wired speakers.
+
+use std::io::{Read, Write};
+use std::os::unix::io::AsRawFd;
+use std::os::unix::process::CommandExt;
+use std::path::Path;
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use crate::host::shape;
+
+const CHUNK: usize = 8_192;
+/// A sink may hold this long; past it the sink is behind realtime and frames
+/// are dropped rather than queued into a growing delay.
+const MAX_PENDING: usize = 17_664;
+/// The receiver writes `1` here while a sender session is up (its
+/// `sessioncontrol` hooks). Between tracks it keeps streaming keep-alive
+/// noise, so this file — not the audio level — says whether AirPlay owns the
+/// outputs. `/run/pi-dash` is shared with the receiver user (mode 0666, from
+/// `/etc/tmpfiles.d/pi-dash.conf`), and the dashboard's unit has PrivateTmp.
+pub const SENDER_STATE: &str = "/run/pi-dash/airplay.state";
+/// A marker whose audio stopped arriving (receiver crashed) is not trusted
+/// forever.
+const NO_DATA: Duration = Duration::from_secs(3);
+/// A sink that has taken nothing for this long is treated as gone.
+const STALL: Duration = Duration::from_secs(3);
+/// Time the delay stage gets to drop the card after `shape::release()`.
+const STAGE_GRACE: Duration = Duration::from_millis(250);
+/// Time BlueALSA gets to take the A2DP transport back after MPD stops.
+const BT_GRACE: Duration = Duration::from_millis(400);
+
+/// What the router needs to take the outputs over.
+#[derive(Clone, Debug)]
+pub struct Route {
+    /// Loopback capture end (`hw:Loopback,1,0`); the receiver writes the
+    /// matching playback end.
+    pub capture: String,
+    /// BlueALSA A2DP device, or `None` for wired-only.
+    pub bt: Option<String>,
+    pub mpd_host: String,
+    pub mpd_port: u16,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Status {
+    pub running: bool,
+    pub streaming: bool,
+    pub wired: bool,
+    pub bt: bool,
+    pub frames: u64,
+    pub error: Option<String>,
+}
+
+impl Status {
+    fn idle() -> Status {
+        Status {
+            running: false,
+            streaming: false,
+            wired: false,
+            bt: false,
+            frames: 0,
+            error: None,
+        }
+    }
+}
+
+struct Inner {
+    streaming: AtomicBool,
+    wired: AtomicBool,
+    bt: AtomicBool,
+    frames: AtomicU64,
+    error: Mutex<Option<String>>,
+}
+
+static INNER: OnceLock<Arc<Inner>> = OnceLock::new();
+
+pub fn status() -> Status {
+    let Some(inner) = INNER.get() else {
+        return Status::idle();
+    };
+    Status {
+        running: true,
+        streaming: inner.streaming.load(Ordering::Relaxed),
+        wired: inner.wired.load(Ordering::Relaxed),
+        bt: inner.bt.load(Ordering::Relaxed),
+        frames: inner.frames.load(Ordering::Relaxed),
+        error: inner.error.lock().expect("airplay error lock").clone(),
+    }
+}
+
+/// Start the router once. A missing loopback card only shows as a status
+/// error; the dashboard keeps serving everything else.
+pub fn start(route: Route) {
+    if INNER.get().is_some() {
+        return;
+    }
+    let inner = Arc::new(Inner {
+        streaming: AtomicBool::new(false),
+        wired: AtomicBool::new(false),
+        bt: AtomicBool::new(false),
+        frames: AtomicU64::new(0),
+        error: Mutex::new(None),
+    });
+    let _ = INNER.set(inner.clone());
+    thread::Builder::new()
+        .name("airplay".into())
+        .spawn(move || run(inner, route))
+        .expect("airplay thread");
+}
+
+fn record(inner: &Inner, error: Option<String>) {
+    *inner.error.lock().expect("airplay error lock") = error;
+}
+
+fn run(inner: Arc<Inner>, route: Route) {
+    loop {
+        // `arecord` on a loopback never ends on its own, so it is restarted
+        // only when it dies (card gone, module unloaded).
+        let mut capture = match spawn_capture(&route.capture) {
+            Ok(child) => child,
+            Err(err) => {
+                record(&inner, Some(format!("arecord {}: {err}", route.capture)));
+                thread::sleep(Duration::from_millis(1_000));
+                continue;
+            }
+        };
+        session(&inner, &route, &mut capture);
+        let _ = capture.kill();
+        let _ = capture.wait();
+        thread::sleep(Duration::from_millis(500));
+    }
+}
+
+/// One capture lifetime: read, decide silence, feed both sinks.
+fn session(inner: &Inner, route: &Route, capture: &mut Child) {
+    let Some(mut source) = capture.stdout.take() else {
+        record(inner, Some("arecord: no stdout".into()));
+        return;
+    };
+    let mut carry: Vec<u8> = Vec::with_capacity(shape::FRAME);
+    let mut ring = shape::Ring::default();
+    let mut wired = Sink::new("default");
+    let mut bt = route.bt.clone().map(|device| Sink::new(&device));
+    let mut applied = usize::MAX;
+    let mut primed = false;
+    let mut last_read = Instant::now();
+
+    loop {
+        // A sink that stopped taking frames must not be left holding the card.
+        wired.poll(&inner.wired, inner);
+        if let Some(sink) = bt.as_mut() {
+            sink.poll(&inner.bt, inner);
+        }
+        if inner.streaming.load(Ordering::Relaxed) && (!sender_active() || last_read.elapsed() > NO_DATA) {
+            end(&mut wired, bt.as_mut(), inner);
+            ring = shape::Ring::default();
+            applied = usize::MAX;
+            primed = false;
+        }
+        let Some(chunk) = read_capture(&mut source, &mut carry) else {
+            continue;
+        };
+        last_read = Instant::now();
+        // Nobody is playing: drain the loopback (a full buffer would stall the
+        // receiver) but write it nowhere.
+        if !sender_active() {
+            continue;
+        }
+        if !inner.streaming.load(Ordering::Relaxed) {
+            preempt(route);
+            inner.streaming.store(true, Ordering::Relaxed);
+            record(inner, None);
+        }
+        inner
+            .frames
+            .fetch_add((chunk.len() / shape::FRAME) as u64, Ordering::Relaxed);
+
+        let shape = shape::current();
+        let target = shape.frames();
+        let mut ready = chunk;
+        if target > 0 {
+            if !primed {
+                ring.push(&ready);
+                if ring.len() < target {
+                    continue;
+                }
+                primed = true;
+            } else {
+                ring.push(&ready);
+                if applied != target {
+                    ring.shift_to(target);
+                }
+            }
+            applied = target;
+            ready = ring.drain_ready(target);
+            if ready.is_empty() {
+                continue;
+            }
+        }
+
+        // The wired path takes the level and the delay; the Bluetooth one gets
+        // the same frames straight through (its AVRCP volume is the control
+        // there, so a second software level would just double-attenuate).
+        let mut levelled = ready.clone();
+        shape::gain(&mut levelled, shape.level);
+        wired.feed(&levelled, &inner.wired, inner);
+        if let Some(sink) = bt.as_mut() {
+            sink.feed(&ready, &inner.bt, inner);
+        }
+    }
+}
+
+/// Everything the router plays into is an `aplay` reading raw S16_LE frames
+/// from a pipe. The pipe is non-blocking and the outstanding frames bounded, so
+/// one stalled device can never stop the other (or the capture) — it drops its
+/// own frames instead.
+struct Sink {
+    device: String,
+    child: Option<Child>,
+    pending: Vec<u8>,
+    progressed: Instant,
+}
+
+impl Sink {
+    fn new(device: &str) -> Sink {
+        Sink {
+            device: device.to_string(),
+            child: None,
+            pending: Vec::with_capacity(MAX_PENDING),
+            progressed: Instant::now(),
+        }
+    }
+
+    fn feed(&mut self, bytes: &[u8], live: &AtomicBool, inner: &Inner) {
+        // Dropped frames are what a window-behind sink costs; nothing to report
+        // per pass, the sink is re-opened when it stalls.
+        let _ = push_capped(&mut self.pending, bytes, MAX_PENDING);
+        self.flush(live, inner);
+    }
+
+    /// Write whatever the device will take right now. `WouldBlock` leaves the
+    /// rest queued for the next pass; a closed pipe kills the player so the
+    /// next pass opens it again.
+    fn flush(&mut self, live: &AtomicBool, inner: &Inner) {
+        if self.ensure(inner).is_none() {
+            live.store(false, Ordering::Relaxed);
+            return;
+        }
+        loop {
+            if self.pending.is_empty() {
+                live.store(true, Ordering::Relaxed);
+                self.progressed = Instant::now();
+                return;
+            }
+            let Some(stdin) = self.child.as_mut().and_then(|child| child.stdin.as_mut()) else {
+                live.store(false, Ordering::Relaxed);
+                return;
+            };
+            match stdin.write(&self.pending) {
+                Ok(0) => break,
+                Ok(written) => {
+                    self.pending.drain(..written);
+                    self.progressed = Instant::now();
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => return,
+                Err(err) => {
+                    let device = self.device.clone();
+                    self.close(live);
+                    record(inner, Some(format!("{device}: {err}")));
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Drop a player that has not taken a frame in `STALL`, so a dead A2DP link
+    /// is re-opened rather than fed forever.
+    fn poll(&mut self, live: &AtomicBool, inner: &Inner) {
+        if !self.pending.is_empty() && self.progressed.elapsed() > STALL {
+            let device = self.device.clone();
+            self.close(live);
+            record(inner, Some(format!("{device}: stalled, re-opening")));
+        }
+    }
+
+    fn ensure(&mut self, inner: &Inner) -> Option<&mut Child> {
+        if let Some(running) = self.child.as_mut() {
+            if matches!(running.try_wait(), Ok(Some(_)) | Err(_)) {
+                self.child = None;
+            }
+        }
+        if self.child.is_none() {
+            match spawn_player(&self.device) {
+                Ok(spawned) => {
+                    non_blocking(spawned.stdin.as_ref());
+                    self.child = Some(spawned);
+                }
+                Err(err) => {
+                    record(inner, Some(format!("{}: {err}", self.device)));
+                    return None;
+                }
+            }
+        }
+        self.child.as_mut()
+    }
+
+    fn close(&mut self, live: &AtomicBool) {
+        stop(&mut self.child);
+        self.pending.clear();
+        self.progressed = Instant::now();
+        live.store(false, Ordering::Relaxed);
+    }
+}
+
+/// Give both devices back when AirPlay goes quiet.
+fn end(wired: &mut Sink, bt: Option<&mut Sink>, inner: &Inner) {
+    wired.close(&inner.wired);
+    if let Some(sink) = bt {
+        sink.close(&inner.bt);
+    }
+    inner.streaming.store(false, Ordering::Relaxed);
+    inner.wired.store(false, Ordering::Relaxed);
+    inner.bt.store(false, Ordering::Relaxed);
+}
+
+fn stop(child: &mut Option<Child>) {
+    if let Some(mut running) = child.take() {
+        let _ = running.kill();
+        let _ = running.wait();
+    }
+}
+
+/// Non-blocking pipe: a device that stops reading must not stop this thread.
+fn non_blocking(stdin: Option<&ChildStdin>) {
+    let Some(stdin) = stdin else { return };
+    let fd = stdin.as_raw_fd();
+    unsafe {
+        let flags = libc::fcntl(fd, libc::F_GETFL);
+        if flags >= 0 {
+            libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK);
+        }
+    }
+}
+
+/// Queue `bytes`, dropping from the front once the sink is a full window
+/// behind: a stalled device loses audio instead of delaying everything else.
+fn push_capped(pending: &mut Vec<u8>, bytes: &[u8], max: usize) -> u64 {
+    pending.extend_from_slice(bytes);
+    if pending.len() <= max {
+        return 0;
+    }
+    // Whole frames out of the front, so the window never splits a stereo pair.
+    let excess = pending.len() - max;
+    let frames = excess.div_ceil(shape::FRAME) * shape::FRAME;
+    let cut = frames.min(pending.len()) / shape::FRAME * shape::FRAME;
+    pending.drain(..cut);
+    (cut / shape::FRAME) as u64
+}
+
+/// Free both devices for AirPlay: the delay stage lets the card go, and MPD
+/// stops so it releases the A2DP transport the Bluetooth sink needs.
+fn preempt(route: &Route) {
+    shape::release();
+    thread::sleep(STAGE_GRACE);
+    let port = route.mpd_port.to_string();
+    let _ = Command::new("mpc")
+        .args(["-h", &route.mpd_host, "-p", &port, "stop"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    thread::sleep(BT_GRACE);
+}
+
+/// Read one run of whole frames from the capture, or `None` on a poll timeout.
+fn read_capture(source: &mut ChildStdout, carry: &mut Vec<u8>) -> Option<Vec<u8>> {
+    let mut pollfd = libc::pollfd {
+        fd: source.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    let ready = unsafe { libc::poll(&mut pollfd, 1, 100) };
+    if ready <= 0 {
+        return None;
+    }
+    let mut buf = [0u8; CHUNK];
+    let read = source.read(&mut buf).ok()?;
+    if read == 0 {
+        return None;
+    }
+    align(carry, &buf[..read])
+}
+
+/// Append what was read to the carry and hand back whole frames only, so a
+/// chunk boundary never shifts a stereo pair.
+fn align(carry: &mut Vec<u8>, read: &[u8]) -> Option<Vec<u8>> {
+    carry.extend_from_slice(read);
+    let aligned = carry.len() - carry.len() % shape::FRAME;
+    if aligned == 0 {
+        return None;
+    }
+    let out = carry[..aligned].to_vec();
+    carry.drain(..aligned);
+    Some(out)
+}
+
+/// Whether the receiver currently has a sender session, per its own hooks.
+fn sender_active() -> bool {
+    state_at(Path::new(SENDER_STATE))
+}
+
+/// `1` means the receiver has a sender; anything else (missing, `0`, garbage
+/// after a receiver restart) means the outputs belong to MPD.
+fn state_at(path: &Path) -> bool {
+    std::fs::read_to_string(path).is_ok_and(|text| text.trim() == "1")
+}
+
+fn spawn_capture(device: &str) -> std::io::Result<Child> {
+    let mut cmd = Command::new("arecord");
+    cmd.args(raw_args(device))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    spawn(cmd)
+}
+
+fn spawn_player(device: &str) -> std::io::Result<Child> {
+    let mut cmd = Command::new("aplay");
+    cmd.args(raw_args(device))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    spawn(cmd)
+}
+
+/// A dashboard restart must not leave `arecord`/`aplay` orphaned on the cards.
+fn spawn(mut cmd: Command) -> std::io::Result<Child> {
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+            Ok(())
+        });
+    }
+    cmd.spawn()
+}
+
+/// Both ends speak the same fixed format, so capture and playback share it.
+fn raw_args(device: &str) -> Vec<String> {
+    [
+        "-q",
+        "-t",
+        "raw",
+        "-f",
+        "S16_LE",
+        "-r",
+        "44100",
+        "-c",
+        "2",
+        "--buffer-time=200000",
+        "-D",
+        device,
+        "-",
+    ]
+    .iter()
+    .map(|arg| arg.to_string())
+    .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn both_sinks_use_the_same_raw_format() {
+        for device in ["default", "bluealsa:DEV=F6:40:D0:A0:46:10,PROFILE=a2dp"] {
+            let args = raw_args(device);
+            assert!(args.windows(2).any(|pair| pair == ["-f", "S16_LE"]));
+            assert!(args.windows(2).any(|pair| pair == ["-r", "44100"]));
+            assert!(args.windows(2).any(|pair| pair == ["-c", "2"]));
+            let device_at = args.len() - 2;
+            assert_eq!(args[device_at], device);
+            assert_eq!(args[device_at - 1], "-D");
+            assert_eq!(args[args.len() - 1], "-");
+        }
+    }
+
+    #[test]
+    fn capture_reads_whole_frames_only() {
+        let mut carry = Vec::new();
+        // 6 bytes is one whole stereo frame plus 2 carried bytes.
+        let first = align(&mut carry, &[1u8, 2, 3, 4, 5, 6]);
+        assert_eq!(first.as_deref(), Some(&[1u8, 2, 3, 4][..]));
+        assert_eq!(carry, vec![5u8, 6]);
+        assert_eq!(align(&mut carry, &[7u8]), None);
+        assert_eq!(align(&mut carry, &[8u8]), Some(vec![5u8, 6, 7, 8]));
+    }
+
+    #[test]
+    fn only_a_one_holds_the_outputs() {
+        let path = std::env::temp_dir().join("pi-dash-airplay-state-test");
+        let _ = std::fs::remove_file(&path);
+        assert!(!state_at(&path), "missing file");
+        std::fs::write(&path, b"0\n").expect("state");
+        assert!(!state_at(&path), "receiver idle");
+        std::fs::write(&path, b"1\n").expect("state");
+        assert!(state_at(&path), "receiver playing");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_window_behind_sink_drops_instead_of_queueing() {
+        let mut pending = Vec::new();
+        // Eight bytes is two frames: the first chunk fits, the second evicts it.
+        assert_eq!(push_capped(&mut pending, &[1u8; 8], 8), 0);
+        assert_eq!(push_capped(&mut pending, &[2u8; 8], 8), 2);
+        assert_eq!(pending, vec![2u8; 8]);
+        assert_eq!(push_capped(&mut pending, &[3u8; 8], 8), 2);
+        assert_eq!(pending, vec![3u8; 8]);
+        // A chunk wider than the window keeps only its tail.
+        assert_eq!(push_capped(&mut pending, &[9u8; 20], 8), 5);
+        assert_eq!(pending, vec![9u8; 8]);
+    }
+
+    #[test]
+    fn idle_status_before_start() {
+        let status = Status::idle();
+        assert!(!status.running);
+        assert!(!status.streaming);
+    }
+}

@@ -148,9 +148,15 @@ Two things silently break discovery without reporting anything:
   "Loading…" although the Pi can still see the iPad. The flash template installs
   `wifi-powersave-off.service`; `pi-airplay2.sh` applies it to a Pi that is
   already flashed. Check with `iw dev wlan0 get power_save` (must say `off`).
-- **A busy card.** MPD and AirPlay both open ALSA `default`. The dashboard's
-  delay stage releases it after 1.5 s of silence, so stop playback before
-  sending AirPlay; with MPD playing, shairport-sync cannot open the device.
+- **A busy card.** AirPlay used to fight MPD for ALSA `default`. The receiver
+  now plays into an ALSA loopback instead, and the dashboard takes the outputs
+  over when a session starts (see *AirPlay to both outputs* below), so nothing
+  has to be stopped by hand before sending AirPlay.
+
+An AirPlay session ends on its own terms: the receiver's `sessioncontrol` hooks
+write `1`/`0` to `/run/pi-dash/airplay.state`, which is what the dashboard
+trusts. Between tracks the receiver keeps streaming keep-alive noise, so the
+audio level cannot say whether anyone is listening.
 
 It is an audio-only receiver: an iPad lists it as a sound output, and screen
 mirroring to it is not supported by shairport-sync.
@@ -199,9 +205,35 @@ Each output then has its own level, which is what makes the pair usable:
   the level over AVRCP. The control exists only while the link is open.
 
 MPD's own volume still scales the whole player; these two trims sit under it.
-The unit and `deploy/deploy.sh` create `/run/pi-dash/card.pcm` (0666) and
-`/var/lib/pi-dash` (the saved knobs); both are also a `tmpfiles.d` entry so the
-FIFO exists before MPD opens its pipe on boot.
+The unit and `deploy/deploy.sh` create `/run/pi-dash/card.pcm` (0666),
+`/run/pi-dash/airplay.state` (0666, rewritten on every start so a receiver
+restart cannot leave AirPlay owning the outputs) and `/var/lib/pi-dash` (the
+saved knobs); all are also a `tmpfiles.d` entry so the FIFO exists before MPD
+opens its pipe on boot.
+
+### AirPlay to both outputs
+
+The AirPlay receiver plays into an ALSA loopback (`snd-aloop`), and the
+dashboard's router (`src/host/airplay.rs`) reads the capture end and writes the
+same frames to two places:
+
+| sink | level | delay |
+|---|---|---|
+| wired (`default` — USB DAC, else the jack) | the delay stage's level | the delay knob (1900 ms default) |
+| Bluetooth (`bluealsa:DEV=<mac>,PROFILE=a2dp`) | the speaker's own AVRCP volume | none — it *is* the late one |
+
+That delay is the point: a Bluetooth speaker reaches you about a second after
+the wired one, and an ALSA `multi` cannot hold one branch back.
+
+While a sender session is up, AirPlay owns the outputs: the delay stage lets
+the card go and MPD is stopped, so the A2DP transport is free. When the session
+ends, both go back to MPD. A sink never blocks the router — each keeps at most
+100 ms of frames and a stalled Bluetooth link drops its own frames (and is
+re-opened) instead of freezing the wired speakers.
+
+`PI_BT_SINK` picks the speaker (default: the HOCO HC35 that
+`scripts/pi-bt-output.sh` gives MPD); set it empty for wired-only AirPlay.
+`PI_AIRPLAY_DEVICE` overrides the capture device (`hw:Loopback,1,0`).
 
 ## Partition layout
 

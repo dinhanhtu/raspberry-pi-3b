@@ -422,13 +422,29 @@ write_files:
     ownqueue = 1
     openhome = 1
     checkcontentformat = 0
+- path: /etc/tmpfiles.d/pi-dash.conf
+  permissions: '0644'
+  content: |
+    d /run/pi-dash 0755 root root -
+    p /run/pi-dash/card.pcm 0666 root root -
+    f /run/pi-dash/airplay.state 0666 root root - 0
+    d /var/lib/pi-dash 0755 root root -
+- path: /etc/modules-load.d/pi-dash.conf
+  permissions: '0644'
+  content: |
+    # ALSA loopback card: shairport-sync writes its playback end, the dashboard
+    # reads the capture end (hw:Loopback,1,0) and fans it out to the wired card
+    # and the Bluetooth speaker. Without it there is nothing to capture.
+    snd-aloop
 - path: /etc/shairport-sync.conf
   permissions: '0644'
   content: |
     // The Pi as an AirPlay speaker. mDNS advert is what an iPhone or iPad lists,
-    // so the name here is the name in the AirPlay menu; audio goes to ALSA
-    // "default", which /opt/alsa-pick-output.sh points at the USB DAC when one
-    // is plugged in and at the analog jack when not.
+    // so the name here is the name in the AirPlay menu. Audio goes into an ALSA
+    // loopback rather than straight at a card: one backend, one device, and a
+    // Bluetooth speaker needs the wired output held back by about a second to
+    // stop the echo. The dashboard reads the loopback and plays both, which is
+    // the only place that delay exists.
     general =
     {
         name = "RaspberryPi AirPlay";
@@ -436,12 +452,22 @@ write_files:
     };
     alsa =
     {
-        // No mixer_device/mixer_control_name: the output card varies by boot
-        // (bcm2835 Headphones has a "PCM" control, a USB DAC such as the FiiO
-        // BTR5 exposes none at all), so naming one control makes shairport-sync
-        // log "failed to find mixer control" and fall back to software volume
-        // anyway. Software volume works on every card.
-        output_device = "default";
+        // Playback end of the loopback card; the capture end is hw:Loopback,1,0.
+        output_device = "hw:Loopback,0,0";
+        // Fixed and matching the loopback, so the router needs no resampling.
+        output_rate = 44100;
+        output_format = "S16";
+    };
+    // The dashboard's router holds the card and the A2DP transport only while a
+    // sender session is up. Between tracks the receiver keeps streaming
+    // keep-alive noise, so the audio level cannot tell; these hooks can. The
+    // file is 0666 from /etc/tmpfiles.d/pi-dash.conf, and the dashboard's unit
+    // has PrivateTmp, which is why this is not in /tmp.
+    sessioncontrol =
+    {
+        run_this_before_play_begins = "/bin/sh -c \"echo 1 > /run/pi-dash/airplay.state\"";
+        run_this_after_play_ends = "/bin/sh -c \"echo 0 > /run/pi-dash/airplay.state\"";
+        wait_for_completion = "yes";
     };
 - path: /etc/systemd/system/wifi-powersave-off.service
   permissions: '0644'
@@ -576,8 +602,10 @@ $(sed 's/^/    /' "$UNIT_SRC")
     # Enable services. bluetooth is what a speaker/headphone pairs through; it
     # ships disabled in Pi OS Lite even with bluez present.
     systemctl enable --now minidlna smbd nmbd tailscaled bluetooth
-    # AirPlay audio goes to ALSA "default", which alsa-pick-output points at the
-    # USB DAC (or the jack) above — same output MPD and upmpdcli use.
+    # AirPlay audio goes into the loopback card; the dashboard plays the capture
+    # end to ALSA "default" (the USB DAC or the jack, as alsa-pick-output set
+    # it) and to the Bluetooth speaker.
+    modprobe snd-aloop || true
     systemctl enable --now shairport-sync
     # AirPlay and the dashboard are both found over mDNS, and the radio drops
     # multicasts once it power-saves. Without this the Pi is invisible to an
