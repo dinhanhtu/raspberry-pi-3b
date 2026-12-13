@@ -14,7 +14,11 @@
 use serde::{Deserialize, Serialize};
 use topcoat::Result;
 use topcoat::context::Cx;
-use topcoat::router::{content::Json, route};
+use topcoat::router::{
+    content::{Form, Json},
+    response::Response,
+    route,
+};
 
 use super::super::{cfg, respond};
 use crate::host::{airplay, calib, shape, sinks};
@@ -203,16 +207,22 @@ async fn apply(cx: &Cx) -> Result<Json<Reply>> {
     }))
 }
 
-/// Drop the run: the knobs stay as they were and the speakers come back.
+#[derive(Debug, Deserialize)]
+pub struct CancelForm {
+    #[serde(default)]
+    pub next: Option<String>,
+}
+
+/// Drop the run: the knobs stay as they were and the speakers come back. A form
+/// post like the panel's other actions, so "Start over" really starts over
+/// instead of only redrawing the page around a run that is still open.
 #[route(POST "./cancel")]
-async fn cancel(cx: &Cx) -> Result<Json<Reply>> {
+async fn cancel(cx: &Cx, Form(form): Form<CancelForm>) -> Result<Response> {
     let cfg = cfg(cx);
+    let target = respond::target(&form.next, "/calibrate");
     let playing = calib::cancel();
     if playing {
         let _ = respond::blocking(move || actions::simple(&cfg, "play")).await;
     }
-    Ok(Json(Reply {
-        ok: true,
-        ..Reply::default()
-    }))
+    Ok(respond::redirect(&target))
 }

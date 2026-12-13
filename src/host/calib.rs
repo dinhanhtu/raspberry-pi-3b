@@ -331,6 +331,17 @@ pub fn solo(label: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The speakers the run promised to measure that no take has covered yet. A
+/// speaker switched off after `begin` is not owed one: it holds nothing.
+fn unmeasured(knobs: &[sinks::SinkShape], heard: &[(String, f32)]) -> Vec<String> {
+    knobs
+        .iter()
+        .filter(|knob| knob.enabled)
+        .filter(|knob| !heard.iter().any(|(known, _)| known == &knob.label))
+        .map(|knob| knob.label.clone())
+        .collect()
+}
+
 /// Keep what the phone heard for one speaker.
 pub fn record(label: &str, delta_ms: f32) {
     let mut slot = session();
@@ -350,7 +361,22 @@ pub struct Applied {
 
 /// Write the delays the run found and give every speaker its on/off back.
 pub fn apply() -> Result<Applied, String> {
-    let Some(run) = session().take() else {
+    let mut slot = session();
+    let Some(run) = slot.as_ref() else {
+        return Err("no alignment run in progress".into());
+    };
+    // An unmeasured speaker keeps the delay it has, but the wired output moves
+    // under it: applying half a run would leave that speaker ahead of the rest
+    // by the whole new stage. The run stays open, so the missing take can still
+    // be measured.
+    let missing = unmeasured(&run.knobs, &run.heard);
+    if !missing.is_empty() {
+        return Err(format!(
+            "measure {} first: applying now would leave it out of line with the wired output",
+            missing.join(", ")
+        ));
+    }
+    let Some(run) = slot.take() else {
         return Err("no alignment run in progress".into());
     };
     if run.heard.is_empty() {
@@ -392,6 +418,28 @@ pub fn cancel() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn knob(label: &str, enabled: bool) -> sinks::SinkShape {
+        sinks::SinkShape {
+            label: label.to_string(),
+            enabled,
+            delay_ms: 0,
+        }
+    }
+
+    #[test]
+    fn a_half_measured_run_names_the_speaker_it_owes() {
+        let knobs = vec![knob("HOCO", true), knob("FOSI", true)];
+        let heard = vec![("HOCO".to_string(), 950.0)];
+        assert_eq!(unmeasured(&knobs, &heard), vec!["FOSI".to_string()]);
+    }
+
+    #[test]
+    fn a_speaker_switched_off_mid_run_is_not_owed_a_take() {
+        let knobs = vec![knob("HOCO", true), knob("FOSI", false)];
+        let heard = vec![("HOCO".to_string(), 950.0)];
+        assert!(unmeasured(&knobs, &heard).is_empty());
+    }
 
     fn silent(ms: u32, rate: u32) -> Vec<i16> {
         vec![0; (u64::from(rate) * u64::from(ms) / 1_000) as usize]

@@ -47,7 +47,11 @@
   }
 
   async function post(path, body) {
-    const reply = await fetch(path, {
+    // The page can be served under a prefix (a proxy that mounts it at /pi/):
+    // that proxy rewrites the markup's paths but cannot see one built here, so
+    // resolve against the page's own directory instead of the origin root.
+    const here = location.pathname.replace(/[^/]*$/, "");
+    const reply = await fetch(here + path.replace(/^\//, ""), {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body || {}),
@@ -74,15 +78,26 @@
   // recording until both copies are in - the Pi's lead-in plus the longest
   // delay on the way to the speaker.
   async function record(trigger) {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: false,
-        noiseSuppression: false,
-        autoGainControl: false,
-        channelCount: 1,
-      },
-      video: false,
-    });
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+          channelCount: 1,
+        },
+        video: false,
+      });
+    } catch (error) {
+      // A frame, a plain-http address or a refused prompt all land here: say so
+      // and name the path that still works instead of a bare "Permission denied".
+      throw new Error(
+        "the microphone is not available to this page (" +
+          String((error && error.name) || error) +
+          ") - open the dashboard over https and allow the microphone, or record a chirp with a recorder app and pick the file below",
+      );
+    }
     const mime = pickMime();
     const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
     const chunks = [];

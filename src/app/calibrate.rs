@@ -40,7 +40,10 @@ pub async fn calibrate_page(cx: &Cx) -> Result<impl View> {
                 <div class="row">
                     <button id="cal-go" type="button">"Measure"</button>
                     <button id="cal-apply" type="button" class="tiny" disabled="disabled">"Apply"</button>
-                    <a class="muted small" href="/calibrate">"Start over"</a>
+                    <form method="post" action="/act/calibrate/cancel">
+                        <input type="hidden" name="next" value="/calibrate" />
+                        <button type="submit" class="tiny">"Start over"</button>
+                    </form>
                 </div>
                 <p id="cal-where" class="muted small"></p>
                 for knob in &listening {
