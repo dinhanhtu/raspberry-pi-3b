@@ -22,6 +22,11 @@ fn main() {
     ) {
         eprintln!("card output: the pinned card is gone, using card {card}");
     }
+    // The wired output's own mixer is not the volume the reader sets — the
+    // stage level is — so it stays at its remembered setting, or full the
+    // first time. The Pi's jack otherwise comes up about 32 dB down, which
+    // sounds like a dead output beside a Bluetooth speaker.
+    host::audio::open_up_default();
     // The card output plays through this stage; start it before the server so
     // the FIFO is open before MPD reopens its pipe output.
     let stage = host::shape::start(&cfg.state_dir.join("shape.conf"));
@@ -31,6 +36,14 @@ fn main() {
             stage.level, stage.delay_ms
         );
     }
+    // Each Bluetooth sink keeps its own delay and on/off; load them before the
+    // router reads them, so the first session already honours the panel.
+    let labels: Vec<String> = cfg
+        .bt_sinks
+        .iter()
+        .map(|entry| host::airplay::label(entry))
+        .collect();
+    host::sinks::start(labels, &cfg.state_dir.join("sinks.conf"));
     // AirPlay plays to both speakers through the loopback the receiver writes
     // into; nothing else in the process knows about it.
     host::airplay::start(host::airplay::Route {

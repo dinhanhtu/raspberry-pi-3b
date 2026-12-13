@@ -5,6 +5,7 @@ use topcoat::context::Cx;
 use topcoat::router::route;
 use topcoat::view::{View, ViewExt, ViewHandle, component, view};
 
+use super::super::respond;
 use crate::host::system;
 use crate::ui::format;
 use crate::ui::{meter, stat};
@@ -18,6 +19,7 @@ pub async fn panel_route(cx: &Cx) -> Result<ViewHandle> {
 
 /// The panel body, shared by the polled endpoint and the page.
 pub async fn render(cx: &Cx) -> Result<impl View> {
+    let next = super::super::respond::page(cx);
     let cfg = super::super::cfg(cx);
     let status = system::status(&cfg).await;
     let (clock, day) = system::local_clock();
@@ -42,7 +44,7 @@ pub async fn render(cx: &Cx) -> Result<impl View> {
         _ => "",
     };
     Ok(view! {
-        <section class="card full" data-live="/frag/system" data-interval="3000">
+        <section class="card full" data-live=(respond::poll("/frag/system", &next)) data-interval="3000">
             <div class="spread">
                 <h2>"System"</h2>
                 <span class="row">

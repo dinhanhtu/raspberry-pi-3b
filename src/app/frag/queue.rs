@@ -5,6 +5,7 @@ use topcoat::context::Cx;
 use topcoat::router::route;
 use topcoat::view::{View, ViewExt, ViewHandle, class, component, view};
 
+use super::super::respond;
 use crate::mpd::client::{self, QueueEntry};
 use crate::ui::empty;
 use crate::ui::format;
@@ -30,6 +31,7 @@ pub async fn panel_route(cx: &Cx) -> Result<ViewHandle> {
 
 /// The panel body, shared by the polled endpoint and the page.
 pub async fn render(cx: &Cx) -> Result<impl View> {
+    let next = super::super::respond::page(cx);
     let (entries, length, current, error) = window(cx).await;
     let summary = if length > 0 {
         let first = entries.first().map(|entry| entry.pos).unwrap_or(0);
@@ -39,7 +41,7 @@ pub async fn render(cx: &Cx) -> Result<impl View> {
         String::new()
     };
     Ok(view! {
-        <section class="card full" data-live="/frag/queue" data-interval="5000">
+        <section class="card full" data-live=(respond::poll("/frag/queue", &next)) data-interval="5000">
             <div class="spread">
                 <h2>"Queue"</h2>
                 if !summary.is_empty() {
@@ -57,7 +59,7 @@ pub async fn render(cx: &Cx) -> Result<impl View> {
                         <li class=(class!("cur" if entry.pos == current))>
                             <form method="post" action="/act/player/play">
                                 <input type="hidden" name="pos" value=(entry.pos) />
-                                <input type="hidden" name="next" value="/" />
+                                <input type="hidden" name="next" value=(next.clone()) />
                                 <button type="submit">
                                     <span class="title">(entry.title.as_str())</span>
                                     <span class="time">

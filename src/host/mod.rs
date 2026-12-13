@@ -7,5 +7,6 @@ pub mod audio;
 pub mod bluetooth;
 pub mod library;
 pub mod shape;
+pub mod sinks;
 pub mod system;
 pub mod wifi;

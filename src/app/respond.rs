@@ -1,9 +1,39 @@
 // Response bodies that are not views: redirects after a form post, the album
 // art bytes, and the fragment/pages' flash carrying redirect.
 
+use topcoat::context::Cx;
 use topcoat::router::{Body, response::Response};
 
-use crate::ui::format::encode_component;
+use crate::ui::format::{encode_component, query_value};
+
+/// The page a panel was rendered on: the tab it belongs to, plus the query that
+/// tab carries. A form posts with it as `next`, so setting a value leaves the
+/// reader where they were instead of dropping them on the player page.
+///
+/// A polled panel is fetched from `/frag/...`, which is not a page: the page it
+/// speaks for travels in the poll URL's `next`, and the panel renders that same
+/// URL back, so the copy and the original agree.
+pub fn page(cx: &Cx) -> String {
+    let uri = topcoat::router::request::uri(cx);
+    page_of(uri.path(), uri.query())
+}
+
+pub fn page_of(path: &str, query: Option<&str>) -> String {
+    if path.starts_with("/frag/") {
+        return query_value(query, "next")
+            .filter(|next| next.starts_with('/') && !next.starts_with("//"))
+            .unwrap_or_else(|| "/".to_string());
+    }
+    match query {
+        Some(query) if !query.is_empty() => format!("{path}?{query}"),
+        _ => path.to_string(),
+    }
+}
+
+/// The poll URL for a panel, carrying the page it speaks for.
+pub fn poll(target: &str, page: &str) -> String {
+    format!("{target}?next={}", encode_component(page))
+}
 
 pub fn redirect(location: &str) -> Response {
     Response::builder()
@@ -156,6 +186,23 @@ mod tests {
         assert_eq!(target(&Some("https://evil.example".into()), "/"), "/");
         assert_eq!(target(&Some("//evil.example".into()), "/"), "/");
         assert_eq!(target(&None, "/player"), "/player");
+    }
+
+    #[test]
+    fn a_panel_speaks_for_the_page_it_was_drawn_on() {
+        assert_eq!(page_of("/system", None), "/system");
+        assert_eq!(page_of("/", None), "/");
+        // The page's own query is part of it: a library search must survive.
+        assert_eq!(page_of("/library", Some("q=blue")), "/library?q=blue");
+        // A polled copy is not a page; it carries the page it speaks for.
+        assert_eq!(page_of("/frag/audio", Some("next=%2Fsystem")), "/system");
+        assert_eq!(page_of("/frag/audio", None), "/");
+        // A protocol-relative target is not one of our pages.
+        assert_eq!(page_of("/frag/audio", Some("next=%2F%2Fevil")), "/");
+        assert_eq!(
+            poll("/frag/audio", "/system?x=1"),
+            "/frag/audio?next=%2Fsystem%3Fx%3D1"
+        );
     }
 
     #[test]

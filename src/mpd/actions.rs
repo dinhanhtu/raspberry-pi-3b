@@ -1,13 +1,33 @@
 // Mutating MPD commands. Every one returns the refreshed player state so the
 // caller can redirect straight to a page that already has fresh numbers.
 
-use super::client::{PlayerState, clean_path, player};
+use super::client::{MpdOutput, PlayerState, clean_path, player};
 use super::{Conn, MpdError};
 use crate::config::Config;
 
 /// Transport verbs the UI is allowed to send; anything else is a bug on the
 /// page, not a command for MPD.
 pub const TRANSPORT: [&str; 5] = ["play", "pause", "stop", "next", "previous"];
+
+/// Turn one output on or off: a speaker the panel switched off keeps its
+/// pairing but takes no audio, so the other outputs are not slowed by it.
+///
+/// The name is matched against what MPD reports right now, so a stale page can
+/// only reach an output that still exists.
+pub fn set_output(cfg: &Config, name: &str, enabled: bool) -> Result<Vec<MpdOutput>, MpdError> {
+    let outputs = super::client::outputs(cfg)?;
+    let Some(output) = outputs.iter().find(|output| output.name == name) else {
+        return Err(MpdError(format!("no output named {name:?}")));
+    };
+    let mut conn = super::client::connect(cfg)?;
+    let verb = if enabled {
+        "enableoutput"
+    } else {
+        "disableoutput"
+    };
+    conn.command(verb, &[&output.id.to_string()])?;
+    super::client::outputs(cfg)
+}
 
 pub fn simple(cfg: &Config, command: &str) -> Result<PlayerState, MpdError> {
     if !TRANSPORT.contains(&command) {

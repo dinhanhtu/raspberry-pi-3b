@@ -6,6 +6,7 @@ use topcoat::context::Cx;
 use topcoat::router::route;
 use topcoat::view::{View, ViewExt, ViewHandle, component, view};
 
+use super::super::respond;
 use crate::host::audio;
 use crate::host::bluetooth;
 use crate::ui::{badge, empty};
@@ -19,7 +20,7 @@ pub async fn panel_route(cx: &Cx) -> Result<ViewHandle> {
 
 /// The panel body, shared by the polled endpoint and the page.
 pub async fn render(cx: &Cx) -> Result<impl View> {
-    let _ = cx;
+    let next = super::super::respond::page(cx);
     let status = bluetooth::status().await;
     let levels = audio::bt_controls().await;
     let controller = status.controller;
@@ -35,7 +36,7 @@ pub async fn render(cx: &Cx) -> Result<impl View> {
         "Power on"
     };
     Ok(view! {
-        <section class="card full" data-live="/frag/bluetooth" data-interval="10000">
+        <section class="card full" data-live=(respond::poll("/frag/bluetooth", &next)) data-interval="10000">
             <div class="spread">
                 <h2>"Bluetooth"</h2>
                 <span class="row">
@@ -55,7 +56,7 @@ pub async fn render(cx: &Cx) -> Result<impl View> {
             <div class="row">
                 <form method="post" action="/act/bluetooth/power">
                     <input type="hidden" name="on" value=(power_target) />
-                    <input type="hidden" name="next" value="/bluetooth" />
+                    <input type="hidden" name="next" value=(next.clone()) />
                     <button class="tiny">(power_label)</button>
                 </form>
                 <form method="post" action="/act/bluetooth/scan" class="row">
@@ -64,7 +65,7 @@ pub async fn render(cx: &Cx) -> Result<impl View> {
                         <option value="10">"10 s"</option>
                         <option value="15">"15 s"</option>
                     </select>
-                    <input type="hidden" name="next" value="/bluetooth" />
+                    <input type="hidden" name="next" value=(next.clone()) />
                     <button class="tiny">"Scan"</button>
                 </form>
             </div>
@@ -77,7 +78,7 @@ pub async fn render(cx: &Cx) -> Result<impl View> {
                     for control in &levels {
                         <form method="post" action="/act/bluetooth/volume" class="row">
                             <input type="hidden" name="control" value=(control.name.clone()) />
-                            <input type="hidden" name="next" value="/bluetooth" />
+                            <input type="hidden" name="next" value=(next.clone()) />
                             <span class="small">(control.name.as_str())</span>
                             <input type="range" name="level" min="0" max="100" step="5"
                                    value=(control.level.unwrap_or(100)) aria-label="Speaker level" />
@@ -107,7 +108,7 @@ pub async fn render(cx: &Cx) -> Result<impl View> {
                             </div>
                             <form method="post" action="/act/bluetooth/action" class="row" style="margin-top:6px">
                                 <input type="hidden" name="mac" value=(device.mac.clone()) />
-                                <input type="hidden" name="next" value="/bluetooth" />
+                                <input type="hidden" name="next" value=(next.clone()) />
                                 if device.connected {
                                     <button class="tiny" name="action" value="disconnect">"Disconnect"</button>
                                 } else {

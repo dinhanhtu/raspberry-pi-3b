@@ -6,6 +6,7 @@ use topcoat::context::Cx;
 use topcoat::router::route;
 use topcoat::view::{View, ViewExt, ViewHandle, component, view};
 
+use super::super::respond;
 use crate::host::library;
 use crate::ui::format;
 use crate::ui::{badge, empty, stat};
@@ -19,6 +20,7 @@ pub async fn panel_route(cx: &Cx) -> Result<ViewHandle> {
 
 /// The panel body, shared by the polled endpoint and the page.
 pub async fn render(cx: &Cx) -> Result<impl View> {
+    let next = super::super::respond::page(cx);
     let cfg = super::super::cfg(cx);
     let status = library::status(&cfg).await;
     let stats = status.stats.clone();
@@ -35,7 +37,7 @@ pub async fn render(cx: &Cx) -> Result<impl View> {
         .map(|value| value.to_string())
         .unwrap_or_else(|| "–".to_string());
     Ok(view! {
-        <section class="card full" data-live="/frag/library" data-interval="15000">
+        <section class="card full" data-live=(respond::poll("/frag/library", &next)) data-interval="15000">
             <div class="spread">
                 <h2>"Library"</h2>
                 <span class="row">
@@ -58,7 +60,7 @@ pub async fn render(cx: &Cx) -> Result<impl View> {
                 }
             </div>
             <form method="post" action="/act/library/rescan" class="row" style="margin-top:10px">
-                <input type="hidden" name="next" value="/library" />
+                <input type="hidden" name="next" value=(next.clone()) />
                 <button class="tiny">"Rescan minidlna"</button>
             </form>
             <h2 style="margin-top:18px">"Folders"</h2>

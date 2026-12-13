@@ -205,7 +205,9 @@ async fn sset(level: &str) -> Result<AudioStatus, String> {
             text => text.to_string(),
         });
     }
-    Ok(status().await)
+    let after = status().await;
+    save_from(&after);
+    Ok(after)
 }
 
 /// The asound.conf that pins `card` as ALSA "default" — the same two blocks
@@ -261,6 +263,192 @@ pub fn repair_default(root: &Path, conf: &Path) -> Option<u32> {
     Some(target)
 }
 
+/// Where each card's mixer is remembered between boots.
+pub const CARD_STATE: &str = "/var/lib/pi-dash/card.conf";
+
+/// One card's mixer, keyed by the card's ALSA id rather than its index: a DAC
+/// plugged in ahead of the jack renumbers everything, and the jack must still
+/// find its own setting.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mixer {
+    pub id: String,
+    pub control: String,
+    pub level: i64,
+    pub muted: bool,
+}
+
+impl Mixer {
+    fn line(&self) -> String {
+        format!(
+            "{}\t{}\t{}\t{}",
+            self.id,
+            self.control,
+            self.level,
+            u8::from(self.muted)
+        )
+    }
+}
+
+/// `id \t control \t level \t muted` per line; a malformed line is skipped.
+pub fn parse_state(text: &str) -> Vec<Mixer> {
+    let mut mixers: Vec<Mixer> = Vec::new();
+    for line in text.lines() {
+        let mut fields = line.split('\t');
+        let (Some(id), Some(control), Some(level), Some(muted)) =
+            (fields.next(), fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        let (Ok(level), Ok(muted)) = (level.trim().parse::<i64>(), muted.trim().parse::<u8>())
+        else {
+            continue;
+        };
+        if id.trim().is_empty() || control.trim().is_empty() {
+            continue;
+        }
+        let mixer = Mixer {
+            id: id.trim().to_string(),
+            control: control.trim().to_string(),
+            level,
+            muted: muted != 0,
+        };
+        match mixers
+            .iter_mut()
+            .find(|known| known.id == mixer.id && known.control == mixer.control)
+        {
+            Some(known) => *known = mixer,
+            None => mixers.push(mixer),
+        }
+    }
+    mixers
+}
+
+pub fn render_state(mixers: &[Mixer]) -> String {
+    mixers.iter().map(|mixer| mixer.line() + "\n").collect()
+}
+
+/// The setting the wired output should carry: whatever this card was left at,
+/// or — its first sight — full and unmuted. A fresh Pi jack boots about 32 dB
+/// down, which is silence next to a Bluetooth speaker, and a DAC's own mixer
+/// can be anywhere on the dial.
+pub fn wanted(saved: &[Mixer], card: &Card, control: &str) -> Mixer {
+    saved
+        .iter()
+        .find(|mixer| mixer.id == card.name && mixer.control == control)
+        .cloned()
+        .unwrap_or_else(|| Mixer {
+            id: card.name.clone(),
+            control: control.to_string(),
+            level: 100,
+            muted: false,
+        })
+}
+
+fn scontrols_sync(card: u32) -> Vec<String> {
+    let Ok(out) = std::process::Command::new("amixer")
+        .args(["-c", &card.to_string(), "scontrols"])
+        .output()
+    else {
+        return Vec::new();
+    };
+    parse_scontrols(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// Best effort: an `amixer` that cannot run leaves the card as it was.
+fn apply_mixer(card: u32, mixer: &Mixer) {
+    let index = card.to_string();
+    let run = |args: &[&str]| {
+        std::process::Command::new("amixer")
+            .args(["-c", index.as_str()])
+            .args(args)
+            .output()
+            .is_ok_and(|out| out.status.success())
+    };
+    let level = format!("{}%", mixer.level.clamp(0, 100));
+    run(&["sset", mixer.control.as_str(), level.as_str()]);
+    run(&[
+        "sset",
+        mixer.control.as_str(),
+        if mixer.muted { "mute" } else { "unmute" },
+    ]);
+}
+
+/// Put the wired output at its remembered setting (full the first time) and
+/// save where it stands. Called at boot, after a re-pin and after a card
+/// switch: each of those hands the stage a card whose mixer nobody has set,
+/// and the stage level is the volume the reader controls.
+pub fn open_up(state: &Path, root: &Path, conf: &Path) {
+    let cards = cards(root);
+    let text = std::fs::read_to_string(conf).unwrap_or_default();
+    let Some(index) = default_card(&cards, Some(&text)) else {
+        return;
+    };
+    let Some(card) = cards.iter().find(|card| card.index == index) else {
+        return;
+    };
+    let Some(control) = pick_control(&scontrols_sync(index)) else {
+        return;
+    };
+    let saved = std::fs::read_to_string(state)
+        .map(|text| parse_state(&text))
+        .unwrap_or_default();
+    let mixer = wanted(&saved, card, &control);
+    apply_mixer(index, &mixer);
+    remember(state, &mixer);
+}
+
+/// Save one mixer as this card's setting, replacing its older line.
+fn remember(state: &Path, mixer: &Mixer) {
+    let mut saved = std::fs::read_to_string(state)
+        .map(|text| parse_state(&text))
+        .unwrap_or_default();
+    match saved
+        .iter_mut()
+        .find(|known| known.id == mixer.id && known.control == mixer.control)
+    {
+        Some(known) => *known = mixer.clone(),
+        None => saved.push(mixer.clone()),
+    }
+    if let Some(parent) = state.parent() {
+        std::fs::create_dir_all(parent).ok();
+    }
+    std::fs::write(state, render_state(&saved)).ok();
+}
+
+/// The live machine's paths, for the boot, re-pin and card-switch callers.
+pub fn open_up_default() {
+    open_up(
+        Path::new(CARD_STATE),
+        Path::new("/proc/asound"),
+        Path::new("/etc/asound.conf"),
+    );
+}
+
+/// After a panel set: the level just applied is what this card keeps.
+fn save_from(status: &AudioStatus) {
+    let (Some(index), Some(control), Some(level), Some(muted)) = (
+        status.default_card,
+        status.control.as_deref(),
+        status.level,
+        status.muted,
+    ) else {
+        return;
+    };
+    let cards = cards(Path::new("/proc/asound"));
+    let Some(card) = cards.iter().find(|card| card.index == index) else {
+        return;
+    };
+    remember(
+        Path::new(CARD_STATE),
+        &Mixer {
+            id: card.name.clone(),
+            control: control.to_string(),
+            level,
+            muted,
+        },
+    );
+}
+
 /// Point ALSA "default" at `card`. The player no longer holds the card itself —
 /// its output goes through the delay stage — so only that stage has to reopen
 /// its device; MPD keeps playing, and the other outputs are not disturbed.
@@ -272,6 +460,7 @@ pub async fn set_output_card(card: u32) -> Result<AudioStatus, String> {
         return Err(format!("card {card} is not present"));
     }
     std::fs::write("/etc/asound.conf", asound_conf(card)).map_err(|err| err.to_string())?;
+    open_up_default();
     crate::host::shape::restart();
     Ok(status().await)
 }
@@ -322,7 +511,11 @@ pub async fn bt_controls() -> Vec<BtControl> {
 /// controls that exist now, so a stale phone tab cannot pass any argument it
 /// likes to amixer.
 pub async fn set_bt_level(name: &str, level: i64) -> Result<(), String> {
-    if !bt_controls().await.iter().any(|control| control.name == name) {
+    if !bt_controls()
+        .await
+        .iter()
+        .any(|control| control.name == name)
+    {
         return Err(format!("no Bluetooth output named {name}"));
     }
     let value = format!("{}%", level.clamp(0, 100));
@@ -458,6 +651,61 @@ mod tests {
         std::fs::remove_dir_all(root.join("card0")).expect("unplug");
         assert_eq!(fallback_card(&cards(&root)), None);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn mixer_state_survives_a_round_trip_and_skips_rubbish() {
+        let saved = vec![
+            Mixer {
+                id: "Headphones".into(),
+                control: "PCM".into(),
+                level: 100,
+                muted: false,
+            },
+            Mixer {
+                id: "BTR5".into(),
+                control: "PCM".into(),
+                level: 40,
+                muted: true,
+            },
+        ];
+        assert_eq!(parse_state(&render_state(&saved)), saved);
+        // A line from an older version, or half-written, is not a setting.
+        let text = "Headphones\tPCM\t35\t0\nnot-a-line\n\tPCM\t10\t0\nCard\tPCM\tten\t0\n";
+        assert_eq!(
+            parse_state(text),
+            vec![Mixer {
+                id: "Headphones".into(),
+                control: "PCM".into(),
+                level: 35,
+                muted: false,
+            }]
+        );
+        // The last line for a card wins: the file is rewritten in place.
+        assert_eq!(parse_state("A\tPCM\t10\t0\nA\tPCM\t90\t1\n")[0].level, 90);
+    }
+
+    #[test]
+    fn a_fresh_card_comes_up_full_and_a_known_one_keeps_its_own_level() {
+        let jack = Card {
+            index: 1,
+            name: "Headphones".into(),
+            usb: false,
+        };
+        // Never seen: the stage level is the volume, so the card sits at full.
+        let fresh = wanted(&[], &jack, "PCM");
+        assert_eq!((fresh.level, fresh.muted), (100, false));
+        assert_eq!(fresh.id, "Headphones");
+        // Seen before, at another index: its own setting is restored.
+        let saved = parse_state("Headphones\tPCM\t42\t1\n");
+        let known = wanted(&saved, &jack, "PCM");
+        assert_eq!((known.level, known.muted), (42, true));
+        // Another card's setting is not borrowed.
+        let other = parse_state("BTR5\tPCM\t42\t1\n");
+        assert_eq!(wanted(&other, &jack, "PCM").level, 100);
+        // Nor is another control's on the same card.
+        let wrong_control = parse_state("Headphones\tMaster\t20\t0\n");
+        assert_eq!(wanted(&wrong_control, &jack, "PCM").level, 100);
     }
 
     #[test]

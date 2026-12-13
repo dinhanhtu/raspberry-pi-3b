@@ -58,6 +58,15 @@ pub struct BrowseFile {
     pub time: i64,
 }
 
+/// One entry of MPD's `outputs` reply: the speakers it can play to, and
+/// whether each is currently enabled.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct MpdOutput {
+    pub id: i64,
+    pub name: String,
+    pub enabled: bool,
+}
+
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct BrowseLevel {
     pub path: String,
@@ -84,6 +93,40 @@ fn num<T: std::str::FromStr>(pairs: &[(String, String)], key: &str, default: T) 
 
 pub fn basename(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
+}
+
+/// Every output MPD knows about, in config order: the card's pipe, plus one
+/// per Bluetooth speaker `scripts/pi-bt-output.sh` wrote.
+pub fn outputs(cfg: &Config) -> Result<Vec<MpdOutput>, MpdError> {
+    let mut conn = connect(cfg)?;
+    Ok(outputs_from(&conn.command("outputs", &[])?))
+}
+
+/// `outputs` repeats `outputid` before each entry's own keys, so it is the head
+/// the accumulator resets on.
+pub fn outputs_from(pairs: &[(String, String)]) -> Vec<MpdOutput> {
+    let mut outputs: Vec<MpdOutput> = Vec::new();
+    for (key, value) in pairs {
+        match key.as_str() {
+            "outputid" => outputs.push(MpdOutput {
+                id: value.parse().unwrap_or(-1),
+                name: String::new(),
+                enabled: false,
+            }),
+            "outputname" => {
+                if let Some(current) = outputs.last_mut() {
+                    current.name = value.clone();
+                }
+            }
+            "outputenabled" => {
+                if let Some(current) = outputs.last_mut() {
+                    current.enabled = value.trim() == "1";
+                }
+            }
+            _ => {}
+        }
+    }
+    outputs
 }
 
 pub fn player(cfg: &Config) -> Result<PlayerState, MpdError> {
@@ -306,6 +349,31 @@ mod tests {
         assert_eq!(state.track.title, "track01.flac");
         assert_eq!(state.track.artist, "Someone");
         assert_eq!(state.song_pos, -1);
+    }
+
+    #[test]
+    fn outputs_keep_their_order_and_switch_state() {
+        let outputs = outputs_from(&pairs(&[
+            ("outputid", "0"),
+            ("outputname", "Pipe (card)"),
+            ("outputenabled", "1"),
+            ("outputid", "2"),
+            ("outputname", "HOCO HC35"),
+            ("outputenabled", "0"),
+        ]));
+        assert_eq!(outputs.len(), 2);
+        assert_eq!(outputs[0].name, "Pipe (card)");
+        assert!(outputs[0].enabled);
+        assert_eq!(outputs[1].id, 2);
+        assert_eq!(outputs[1].name, "HOCO HC35");
+        assert!(!outputs[1].enabled);
+    }
+
+    #[test]
+    fn a_reply_without_outputs_is_empty() {
+        assert!(outputs_from(&[]).is_empty());
+        // A bare key is not an entry head, so it must not invent one.
+        assert!(outputs_from(&pairs(&[("outputname", "stray")])).is_empty());
     }
 
     #[test]

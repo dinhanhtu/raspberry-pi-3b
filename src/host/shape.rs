@@ -28,13 +28,21 @@ use std::time::{Duration, Instant};
 pub const RATE: u32 = 44_100;
 /// Bytes in one stereo S16_LE frame; delay is always a whole number of these.
 pub const FRAME: usize = 4;
-pub const MAX_DELAY_MS: u32 = 2_000;
+/// A Bluetooth speaker's own link can sit a second behind the card, and the
+/// card waits for it, so the ceiling has room for a whole second of slack on
+/// top of that.
+pub const MAX_DELAY_MS: u32 = 3_000;
 /// The FIFO MPD's `pipe` command writes into.
 pub const FIFO: &str = "/run/pi-dash/card.pcm";
 /// The MPD output name the stage belongs to, as written in mpd.conf.
 pub const OUTPUT: &str = "USB DAC";
 
 const CHUNK: usize = 8_192;
+/// What the card's player may hold while it is behind. MPD hands this stage the
+/// same bytes it feeds the Bluetooth outputs, so a card that is late must lose
+/// its own frames rather than stall the FIFO — a stalled FIFO backs up MPD's
+/// shared music pipe and underruns every other output with it.
+const MAX_PENDING: usize = 17_664;
 /// Silence this long ends the device lifetime: the player process is stopped
 /// so the card is free for AirPlay, a Bluetooth sink or another player.
 const IDLE_RELEASE: Duration = Duration::from_millis(1_500);
@@ -153,7 +161,8 @@ pub fn gain(bytes: &mut [u8], level: u8) {
     let level = i32::from(level);
     for pair in bytes.chunks_exact_mut(2) {
         let sample = i16::from_le_bytes([pair[0], pair[1]]);
-        let scaled = (i32::from(sample) * level / 100).clamp(i32::from(i16::MIN), i32::from(i16::MAX));
+        let scaled =
+            (i32::from(sample) * level / 100).clamp(i32::from(i16::MIN), i32::from(i16::MAX));
         let out = (scaled as i16).to_le_bytes();
         pair[0] = out[0];
         pair[1] = out[1];
@@ -294,75 +303,158 @@ fn record(inner: &Inner, error: Option<String>) {
 }
 
 /// One device lifetime: read the FIFO, hold the delay, write to `aplay`.
+///
+/// Nothing in here may wait on the card. MPD feeds this FIFO from one of its
+/// own outputs, so a stage that blocks on a late device stops MPD's shared
+/// music pipe and underruns the Bluetooth speakers too; instead the player is
+/// written non-blocking and a player that stays behind drops frames.
 fn stream(inner: &Inner, file: File) {
     let generation = inner.generation.load(Ordering::SeqCst);
-    let mut child: Option<Child> = None;
-    let mut ring = Ring::default();
-    let mut carry: Vec<u8> = Vec::with_capacity(FRAME);
-    let mut applied = usize::MAX;
-    let mut primed = false;
+    let mut stage = Stage::default();
     let mut last_data = Instant::now();
-
     loop {
         if inner.generation.load(Ordering::SeqCst) != generation {
             // The card moved: nothing already buffered belongs to the new one.
-            stop_aplay(&mut child);
+            stage.stop();
             return;
         }
-        let Some(mut chunk) = read_frame(&file, &mut carry) else {
-            // Idle: give the device back. Holding the card open in silence
-            // would lock out AirPlay, bluealsa-aplay and anything else that
-            // wants it; the delay line has to start over on the next play
-            // anyway, so nothing is lost.
-            if last_data.elapsed() > IDLE_RELEASE {
-                stop_aplay(&mut child);
-                ring = Ring::default();
-                carry.clear();
-                applied = usize::MAX;
-                primed = false;
-                record(inner, None);
+        match stage.pass(inner, &file) {
+            Ok(true) => last_data = Instant::now(),
+            Ok(false) => {
+                // Idle: give the device back. Holding the card open in silence
+                // would lock out AirPlay, bluealsa-aplay and anything else that
+                // wants it; the delay line has to start over on the next play
+                // anyway, so nothing is lost.
+                if last_data.elapsed() > IDLE_RELEASE {
+                    stage.idle(inner);
+                }
+                thread::sleep(Duration::from_millis(50));
             }
-            thread::sleep(Duration::from_millis(50));
-            continue;
+            Err(err) => {
+                // The device went away (unplugged DAC, busy card, Bluetooth
+                // gone). Keep the FIFO draining so MPD never blocks on a dead
+                // sink, and re-open the device on the next pass.
+                stage.stop();
+                record(inner, Some(format!("aplay stopped: {err}")));
+                inner.ready.store(false, Ordering::Relaxed);
+                discard(&file);
+                thread::sleep(Duration::from_millis(500));
+                return;
+            }
+        }
+    }
+}
+
+/// What one device lifetime carries between passes.
+struct Stage {
+    child: Option<Child>,
+    ring: Ring,
+    pending: Vec<u8>,
+    carry: Vec<u8>,
+    applied: usize,
+    primed: bool,
+    next_open: Instant,
+}
+
+impl Default for Stage {
+    fn default() -> Stage {
+        Stage {
+            child: None,
+            ring: Ring::default(),
+            pending: Vec::with_capacity(MAX_PENDING),
+            carry: Vec::with_capacity(FRAME),
+            applied: usize::MAX,
+            primed: false,
+            next_open: Instant::now(),
+        }
+    }
+}
+
+impl Stage {
+    /// Take at most one run of frames from the FIFO, hold the delay and hand
+    /// the player what it will take. `Ok(false)` means no new audio this pass.
+    fn pass(&mut self, inner: &Inner, file: &File) -> std::io::Result<bool> {
+        let Some(mut chunk) = read_frame(file, &mut self.carry) else {
+            // No new frames, but a player that took less than offered last
+            // pass still gets its backlog: the FIFO never waits for it.
+            self.feed(inner)?;
+            return Ok(false);
         };
-        last_data = Instant::now();
         let shape = *inner.shape.lock().expect("shape lock");
         let target = shape.frames();
-        if !primed {
+        if !self.primed {
             // Start only once a whole delay is buffered, so the first samples
             // are held back rather than played and then chased by silence.
-            ring.push(&chunk);
-            if ring.len() < target {
-                continue;
+            self.ring.push(&chunk);
+            if self.ring.len() < target {
+                return Ok(true);
             }
-            primed = true;
+            self.primed = true;
         } else {
-            ring.push(&chunk);
-            if applied != target {
-                ring.shift_to(target);
+            self.ring.push(&chunk);
+            if self.applied != target {
+                self.ring.shift_to(target);
             }
         }
-        applied = target;
-        chunk = ring.drain_ready(target);
-        if chunk.is_empty() {
-            continue;
+        self.applied = target;
+        chunk = self.ring.drain_ready(target);
+        if !chunk.is_empty() {
+            gain(&mut chunk, shape.level);
+            hold(&mut self.pending, &chunk, MAX_PENDING);
         }
-        gain(&mut chunk, shape.level);
-        let Some(sink) = ensure_aplay(&mut child, inner) else {
-            thread::sleep(Duration::from_millis(500));
-            continue;
+        self.feed(inner)?;
+        Ok(true)
+    }
+
+    fn feed(&mut self, inner: &Inner) -> std::io::Result<()> {
+        if self.child.is_none() && Instant::now() < self.next_open {
+            // A card that will not open is retried on a timer, not once per
+            // pass: this thread runs every few dozen milliseconds.
+            self.pending.clear();
+            return Ok(());
+        }
+        let Some(sink) = ensure_aplay(&mut self.child, inner) else {
+            // Nothing to hand it to: drop rather than queue, so a stage with no
+            // device never holds the FIFO.
+            self.pending.clear();
+            self.next_open = Instant::now() + Duration::from_millis(500);
+            return Ok(());
         };
-        if let Err(err) = write_all(sink, &chunk) {
-            // The device went away (unplugged DAC, busy card, Bluetooth gone).
-            // Keep the FIFO draining so MPD never blocks on a dead sink, and
-            // re-open the device on the next pass.
-            stop_aplay(&mut child);
-            record(inner, Some(format!("aplay stopped: {err}")));
-            inner.ready.store(false, Ordering::Relaxed);
-            discard(&file);
-            thread::sleep(Duration::from_millis(500));
-            return;
+        let Some(stdin) = sink.stdin.as_mut() else {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "no aplay stdin",
+            ));
+        };
+        loop {
+            if self.pending.is_empty() {
+                return Ok(());
+            }
+            match stdin.write(&self.pending) {
+                // The player closed its end: the next pass re-opens it.
+                Ok(0) => return Ok(()),
+                Ok(written) => {
+                    self.pending.drain(..written);
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => return Ok(()),
+                Err(err) => return Err(err),
+            }
         }
+    }
+
+    fn idle(&mut self, inner: &Inner) {
+        self.stop();
+        self.ring = Ring::default();
+        self.carry.clear();
+        self.applied = usize::MAX;
+        self.primed = false;
+        record(inner, None);
+    }
+
+    fn stop(&mut self) {
+        stop_aplay(&mut self.child);
+        self.pending.clear();
+        self.next_open = Instant::now();
     }
 }
 
@@ -401,10 +493,14 @@ fn try_repair(inner: &Inner) -> Option<u32> {
         return None;
     }
     *last = Some(Instant::now());
-    crate::host::audio::repair_default(
+    let card = crate::host::audio::repair_default(
         std::path::Path::new("/proc/asound"),
         std::path::Path::new("/etc/asound.conf"),
-    )
+    );
+    if card.is_some() {
+        crate::host::audio::open_up_default();
+    }
+    card
 }
 
 /// The player process, started on the first sample and left running only
@@ -427,6 +523,7 @@ fn ensure_aplay<'a>(child: &'a mut Option<Child>, inner: &Inner) -> Option<&'a m
         match spawn_aplay() {
             Ok(spawned) => {
                 record(inner, None);
+                non_blocking(spawned.stdin.as_ref());
                 *child = Some(spawned);
             }
             Err(err) => {
@@ -437,9 +534,11 @@ fn ensure_aplay<'a>(child: &'a mut Option<Child>, inner: &Inner) -> Option<&'a m
                     std::path::Path::new("/proc/asound"),
                     std::path::Path::new("/etc/asound.conf"),
                 ) {
+                    crate::host::audio::open_up_default();
                     match spawn_aplay() {
                         Ok(spawned) => {
                             record(inner, Some(format!("default re-pinned to card {card}")));
+                            non_blocking(spawned.stdin.as_ref());
                             *child = Some(spawned);
                             return child.as_mut();
                         }
@@ -464,12 +563,33 @@ fn stop_aplay(child: &mut Option<Child>) {
     }
 }
 
-fn write_all(child: &mut Child, bytes: &[u8]) -> std::io::Result<()> {
-    let stdin = child.stdin.as_mut().ok_or_else(|| {
-        std::io::Error::new(std::io::ErrorKind::BrokenPipe, "no aplay stdin")
-    })?;
-    stdin.write_all(bytes)?;
-    stdin.flush()
+/// Queue `bytes`, dropping whole frames from the front once `max` is reached:
+/// a device that is behind loses audio instead of delaying everything else
+/// (and splitting a stereo pair on the way out).
+pub fn hold(pending: &mut Vec<u8>, bytes: &[u8], max: usize) -> u64 {
+    pending.extend_from_slice(bytes);
+    if pending.len() <= max {
+        return 0;
+    }
+    let excess = pending.len() - max;
+    let frames = excess.div_ceil(FRAME) * FRAME;
+    let cut = frames.min(pending.len()) / FRAME * FRAME;
+    pending.drain(..cut);
+    (cut / FRAME) as u64
+}
+
+/// A player that stops reading must not stop the thread feeding it: writes go
+/// out non-blocking, and what the device will not take stays queued (capped).
+pub fn non_blocking(stdin: Option<&std::process::ChildStdin>) {
+    use std::os::unix::io::AsRawFd;
+    let Some(stdin) = stdin else { return };
+    let fd = stdin.as_raw_fd();
+    unsafe {
+        let flags = libc::fcntl(fd, libc::F_GETFL);
+        if flags >= 0 {
+            libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK);
+        }
+    }
 }
 
 /// Throw away whatever MPD has queued, so a stopped device does not come back
@@ -553,11 +673,29 @@ mod tests {
 
     #[test]
     fn state_roundtrip_and_clamp() {
-        assert_eq!(render(Shape { level: 80, delay_ms: 900 }), "level=80\ndelay_ms=900\n");
-        assert_eq!(parse(&render(Shape { level: 80, delay_ms: 900 })), Shape { level: 80, delay_ms: 900 });
+        assert_eq!(
+            render(Shape {
+                level: 80,
+                delay_ms: 900
+            }),
+            "level=80\ndelay_ms=900\n"
+        );
+        assert_eq!(
+            parse(&render(Shape {
+                level: 80,
+                delay_ms: 900
+            })),
+            Shape {
+                level: 80,
+                delay_ms: 900
+            }
+        );
         assert_eq!(
             parse("level=250\ndelay_ms=99999\n"),
-            Shape { level: 100, delay_ms: MAX_DELAY_MS }
+            Shape {
+                level: 100,
+                delay_ms: MAX_DELAY_MS
+            }
         );
         // Junk in a hand-edited file falls back to the defaults, not to zero.
         assert_eq!(parse("garbage\nlevel=loud\n"), Shape::default());
@@ -566,9 +704,42 @@ mod tests {
 
     #[test]
     fn delay_is_whole_frames() {
-        assert_eq!(Shape { level: 100, delay_ms: 0 }.frames(), 0);
-        assert_eq!(Shape { level: 100, delay_ms: 1_000 }.frames(), 44_100);
-        assert_eq!(Shape { level: 100, delay_ms: 500 }.frames(), 22_050);
+        assert_eq!(
+            Shape {
+                level: 100,
+                delay_ms: 0
+            }
+            .frames(),
+            0
+        );
+        assert_eq!(
+            Shape {
+                level: 100,
+                delay_ms: 1_000
+            }
+            .frames(),
+            44_100
+        );
+        assert_eq!(
+            Shape {
+                level: 100,
+                delay_ms: 500
+            }
+            .frames(),
+            22_050
+        );
+    }
+
+    #[test]
+    fn a_stalled_card_drops_frames_instead_of_queueing() {
+        let mut pending = Vec::new();
+        // Eight bytes is two frames: the first chunk fits, the second evicts it.
+        assert_eq!(hold(&mut pending, &[1u8; 8], 8), 0);
+        assert_eq!(hold(&mut pending, &[2u8; 8], 8), 2);
+        assert_eq!(pending, vec![2u8; 8]);
+        // A chunk wider than the window keeps only its tail.
+        assert_eq!(hold(&mut pending, &[9u8; 20], 8), 5);
+        assert_eq!(pending, vec![9u8; 8]);
     }
 
     #[test]

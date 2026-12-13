@@ -6,6 +6,7 @@ use topcoat::context::Cx;
 use topcoat::router::route;
 use topcoat::view::{View, ViewExt, ViewHandle, component, view};
 
+use super::super::respond;
 use crate::host::wifi;
 use crate::ui::format;
 use crate::ui::{badge, meter};
@@ -19,7 +20,7 @@ pub async fn panel_route(cx: &Cx) -> Result<ViewHandle> {
 
 /// The panel body, shared by the polled endpoint and the page.
 pub async fn render(cx: &Cx) -> Result<impl View> {
-    let _ = cx;
+    let next = super::super::respond::page(cx);
     let status = wifi::status().await;
     let ssid = status
         .ssid
@@ -30,7 +31,7 @@ pub async fn render(cx: &Cx) -> Result<impl View> {
     let percent = format::signal_percent(signal);
     let ip = status.ip.clone().unwrap_or_else(|| "–".to_string());
     Ok(view! {
-        <section class="card full" data-live="/frag/wifi" data-interval="15000">
+        <section class="card full" data-live=(respond::poll("/frag/wifi", &next)) data-interval="15000">
             <div class="spread">
                 <h2>"Wi-Fi"</h2>
                 <span class="row">
@@ -53,12 +54,12 @@ pub async fn render(cx: &Cx) -> Result<impl View> {
                     </div>
                 </div>
                 <form method="post" action="/act/wifi/disconnect" class="row" style="margin-top:8px">
-                    <input type="hidden" name="next" value="/wifi" />
+                    <input type="hidden" name="next" value=(next.clone()) />
                     <button class="tiny danger">"Disconnect"</button>
                 </form>
             }
             <form method="post" action="/act/wifi/scan" class="row" style="margin-top:10px">
-                <input type="hidden" name="next" value="/wifi" />
+                <input type="hidden" name="next" value=(next.clone()) />
                 <button class="tiny" name="scan" value="1">"Scan networks"</button>
             </form>
         </section>

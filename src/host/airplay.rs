@@ -23,19 +23,22 @@ use std::io::{Read, Write};
 use std::os::unix::io::AsRawFd;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::host::audio::repair_default;
-use crate::host::shape;
+use crate::host::{shape, sinks};
 
 const CHUNK: usize = 8_192;
 /// A sink may hold this long; past it the sink is behind realtime and frames
-/// are dropped rather than queued into a growing delay.
-const MAX_PENDING: usize = 17_664;
+/// are dropped rather than queued into a growing delay. A 250 ms window is
+/// what a Pi 3B's SBC encoder needs to ride out a scheduling hiccup without
+/// the Bluetooth speaker clicking; the wired sink is the one whose delay is
+/// tuned, so queueing here costs nothing audible.
+const MAX_PENDING: usize = 44_100;
 /// The receiver writes `1` here while a sender session is up (its
 /// `sessioncontrol` hooks). Between tracks it keeps streaming keep-alive
 /// noise, so this file — not the audio level — says whether AirPlay owns the
@@ -171,7 +174,11 @@ fn try_repair(inner: &Inner) -> Option<u32> {
         return None;
     }
     *last = Some(Instant::now());
-    repair_default(Path::new("/proc/asound"), Path::new("/etc/asound.conf"))
+    let card = repair_default(Path::new("/proc/asound"), Path::new("/etc/asound.conf"));
+    if card.is_some() {
+        crate::host::audio::open_up_default();
+    }
+    card
 }
 
 fn run(inner: Arc<Inner>, route: Route) {
@@ -202,7 +209,11 @@ fn session(inner: &Inner, route: &Route, capture: &mut Child) {
     let mut carry: Vec<u8> = Vec::with_capacity(shape::FRAME);
     let mut ring = shape::Ring::default();
     let mut wired = Sink::new("default");
-    let mut bt: Vec<Sink> = route.bt.iter().map(|entry| Sink::new(device_of(entry))).collect();
+    let mut bt: Vec<Sink> = route
+        .bt
+        .iter()
+        .map(|entry| Sink::new(device_of(entry)))
+        .collect();
     let mut applied = usize::MAX;
     let mut primed = false;
     let mut last_read = Instant::now();
@@ -210,10 +221,18 @@ fn session(inner: &Inner, route: &Route, capture: &mut Child) {
     loop {
         // A sink that stopped taking frames must not be left holding the card.
         wired.poll(&inner.wired, inner);
-        for (sink, live) in bt.iter_mut().zip(&inner.bt) {
-            sink.poll(live, inner);
+        for ((sink, live), name) in bt.iter_mut().zip(&inner.bt).zip(&inner.labels) {
+            if sinks::get(name).enabled {
+                sink.poll(live, inner);
+            } else {
+                // Switched off in the panel: it holds nothing and is closed, so
+                // its A2DP link is free for another player.
+                sink.close(live);
+            }
         }
-        if inner.streaming.load(Ordering::Relaxed) && (!sender_active() || last_read.elapsed() > NO_DATA) {
+        if inner.streaming.load(Ordering::Relaxed)
+            && (!sender_active() || last_read.elapsed() > NO_DATA)
+        {
             end(&mut wired, &mut bt, inner);
             ring = shape::Ring::default();
             applied = usize::MAX;
@@ -237,39 +256,71 @@ fn session(inner: &Inner, route: &Route, capture: &mut Child) {
             .frames
             .fetch_add((chunk.len() / shape::FRAME) as u64, Ordering::Relaxed);
 
+        // The wired path takes the stage's delay and level. The Bluetooth
+        // sinks do not wait on it: each holds its own delay line, filled from
+        // the capture itself, so one speaker's hold never starves another.
         let shape = shape::current();
-        let target = shape.frames();
-        let mut ready = chunk;
-        if target > 0 {
-            if !primed {
-                ring.push(&ready);
-                if ring.len() < target {
-                    continue;
-                }
-                primed = true;
-            } else {
-                ring.push(&ready);
-                if applied != target {
-                    ring.shift_to(target);
-                }
-            }
-            applied = target;
-            ready = ring.drain_ready(target);
-            if ready.is_empty() {
+        if let Some(levelled) = stage_out(
+            &mut ring,
+            &mut primed,
+            &mut applied,
+            shape.frames(),
+            &chunk,
+            shape.level,
+        ) {
+            wired.feed(&levelled, 0, &inner.wired, inner);
+        }
+        // Bluetooth gets the frames straight through (its AVRCP volume is the
+        // control there, so a second software level would just double-attenuate)
+        // and holds its own delay, because no two links are equally late.
+        for ((sink, live), name) in bt.iter_mut().zip(&inner.bt).zip(&inner.labels) {
+            let knobs = sinks::get(name);
+            if !knobs.enabled {
+                sink.close(live);
                 continue;
             }
-        }
-
-        // The wired path takes the level and the delay; the Bluetooth one gets
-        // the same frames straight through (its AVRCP volume is the control
-        // there, so a second software level would just double-attenuate).
-        let mut levelled = ready.clone();
-        shape::gain(&mut levelled, shape.level);
-        wired.feed(&levelled, &inner.wired, inner);
-        for (sink, live) in bt.iter_mut().zip(&inner.bt) {
-            sink.feed(&ready, live, inner);
+            sink.feed(&chunk, knobs.frames(), live, inner);
         }
     }
+}
+
+/// The wired path's bytes for this pass: the capture held back by the stage's
+/// delay and levelled. `None` while the line is still filling, which is time the
+/// Bluetooth sinks do not lose — they take the capture directly.
+fn stage_out(
+    ring: &mut shape::Ring,
+    primed: &mut bool,
+    applied: &mut usize,
+    target: usize,
+    chunk: &[u8],
+    level: u8,
+) -> Option<Vec<u8>> {
+    let mut out;
+    if target == 0 {
+        out = chunk.to_vec();
+    } else {
+        if !*primed {
+            ring.push(chunk);
+            if ring.len() < target {
+                return None;
+            }
+            *primed = true;
+        } else {
+            ring.push(chunk);
+            if *applied != target {
+                // The knob moved: growing prepends silence, shrinking drops the
+                // oldest frames, both at a chunk boundary so nothing clicks.
+                ring.shift_to(target);
+            }
+        }
+        *applied = target;
+        out = ring.drain_ready(target);
+        if out.is_empty() {
+            return None;
+        }
+    }
+    shape::gain(&mut out, level);
+    Some(out)
 }
 
 /// Everything the router plays into is an `aplay` reading raw S16_LE frames
@@ -280,6 +331,11 @@ struct Sink {
     device: String,
     child: Option<Child>,
     pending: Vec<u8>,
+    /// This sink's own delay line: one AirPlay stream reaches speakers whose
+    /// links are all differently late, so the hold is per device.
+    ring: shape::Ring,
+    applied: usize,
+    primed: bool,
     progressed: Instant,
     /// Earliest next attempt after the player died (its device would not open).
     next_open: Instant,
@@ -291,15 +347,45 @@ impl Sink {
             device: device.to_string(),
             child: None,
             pending: Vec::with_capacity(MAX_PENDING),
+            ring: shape::Ring::default(),
+            applied: usize::MAX,
+            primed: false,
             progressed: Instant::now(),
             next_open: Instant::now(),
         }
     }
 
-    fn feed(&mut self, bytes: &[u8], live: &AtomicBool, inner: &Inner) {
-        // Dropped frames are what a window-behind sink costs; nothing to report
-        // per pass, the sink is re-opened when it stalls.
-        let _ = push_capped(&mut self.pending, bytes, MAX_PENDING);
+    /// Hand `bytes` to the device once this sink's own delay has passed. Zero
+    /// frames is the common case and passes the bytes through untouched.
+    fn feed(&mut self, bytes: &[u8], frames: usize, live: &AtomicBool, inner: &Inner) {
+        if frames == 0 {
+            // Dropped frames are what a window-behind sink costs; nothing to
+            // report per pass, the sink is re-opened when it stalls.
+            let _ = shape::hold(&mut self.pending, bytes, MAX_PENDING);
+            self.flush(live, inner);
+            return;
+        }
+        self.ring.push(bytes);
+        if !self.primed && self.ring.len() < frames {
+            // Still filling the delay: nothing is old enough to play yet, but a
+            // backlog from the previous device lifetime still needs flushing.
+            self.flush(live, inner);
+            return;
+        }
+        if !self.primed {
+            self.primed = true;
+        } else if self.applied != frames {
+            // The knob moved: growing prepends silence, shrinking drops the
+            // oldest frames, both at a chunk boundary so nothing clicks.
+            self.ring.shift_to(frames);
+        }
+        self.applied = frames;
+        let ready = self.ring.drain_ready(frames);
+        if ready.is_empty() {
+            self.flush(live, inner);
+            return;
+        }
+        let _ = shape::hold(&mut self.pending, &ready, MAX_PENDING);
         self.flush(live, inner);
     }
 
@@ -375,7 +461,7 @@ impl Sink {
             }
             match spawn_player(&self.device) {
                 Ok(spawned) => {
-                    non_blocking(spawned.stdin.as_ref());
+                    shape::non_blocking(spawned.stdin.as_ref());
                     self.child = Some(spawned);
                 }
                 Err(err) => {
@@ -391,6 +477,11 @@ impl Sink {
     fn close(&mut self, live: &AtomicBool) {
         stop(&mut self.child);
         self.pending.clear();
+        // A new session starts its delay line over rather than replaying what
+        // the last one left buffered.
+        self.ring = shape::Ring::default();
+        self.applied = usize::MAX;
+        self.primed = false;
         self.progressed = Instant::now();
         // A new session opens at once; the backoff only spaces out retries
         // inside one session.
@@ -417,33 +508,6 @@ fn stop(child: &mut Option<Child>) {
         let _ = running.kill();
         let _ = running.wait();
     }
-}
-
-/// Non-blocking pipe: a device that stops reading must not stop this thread.
-fn non_blocking(stdin: Option<&ChildStdin>) {
-    let Some(stdin) = stdin else { return };
-    let fd = stdin.as_raw_fd();
-    unsafe {
-        let flags = libc::fcntl(fd, libc::F_GETFL);
-        if flags >= 0 {
-            libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK);
-        }
-    }
-}
-
-/// Queue `bytes`, dropping from the front once the sink is a full window
-/// behind: a stalled device loses audio instead of delaying everything else.
-fn push_capped(pending: &mut Vec<u8>, bytes: &[u8], max: usize) -> u64 {
-    pending.extend_from_slice(bytes);
-    if pending.len() <= max {
-        return 0;
-    }
-    // Whole frames out of the front, so the window never splits a stereo pair.
-    let excess = pending.len() - max;
-    let frames = excess.div_ceil(shape::FRAME) * shape::FRAME;
-    let cut = frames.min(pending.len()) / shape::FRAME * shape::FRAME;
-    pending.drain(..cut);
-    (cut / shape::FRAME) as u64
 }
 
 /// Free both devices for AirPlay: the delay stage lets the card go, and MPD
@@ -504,8 +568,9 @@ fn state_at(path: &Path) -> bool {
 }
 
 /// The panel's name for a sink entry: an explicit `label@` prefix, else the
-/// BlueALSA device's MAC, else the device string itself.
-fn label(entry: &str) -> String {
+/// BlueALSA device's MAC, else the device string itself. It is also the key
+/// its delay and on/off are saved under.
+pub fn label(entry: &str) -> String {
     if let Some((name, _)) = entry.split_once('@') {
         return name.trim().to_string();
     }
@@ -622,13 +687,13 @@ mod tests {
     fn a_window_behind_sink_drops_instead_of_queueing() {
         let mut pending = Vec::new();
         // Eight bytes is two frames: the first chunk fits, the second evicts it.
-        assert_eq!(push_capped(&mut pending, &[1u8; 8], 8), 0);
-        assert_eq!(push_capped(&mut pending, &[2u8; 8], 8), 2);
+        assert_eq!(shape::hold(&mut pending, &[1u8; 8], 8), 0);
+        assert_eq!(shape::hold(&mut pending, &[2u8; 8], 8), 2);
         assert_eq!(pending, vec![2u8; 8]);
-        assert_eq!(push_capped(&mut pending, &[3u8; 8], 8), 2);
+        assert_eq!(shape::hold(&mut pending, &[3u8; 8], 8), 2);
         assert_eq!(pending, vec![3u8; 8]);
         // A chunk wider than the window keeps only its tail.
-        assert_eq!(push_capped(&mut pending, &[9u8; 20], 8), 5);
+        assert_eq!(shape::hold(&mut pending, &[9u8; 20], 8), 5);
         assert_eq!(pending, vec![9u8; 8]);
     }
 
@@ -649,8 +714,14 @@ mod tests {
             streaming: false,
             wired: false,
             bt: vec![
-                BtLink { label: "HOCO".into(), live: true },
-                BtLink { label: "BTR5".into(), live: false },
+                BtLink {
+                    label: "HOCO".into(),
+                    live: true,
+                },
+                BtLink {
+                    label: "BTR5".into(),
+                    live: false,
+                },
             ],
             frames: 0,
             error: None,
