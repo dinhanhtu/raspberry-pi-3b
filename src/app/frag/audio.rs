@@ -39,7 +39,15 @@ pub async fn render(cx: &Cx) -> Result<impl View> {
             </div>
             <div class="row">
                 for card in &status.cards {
-                    badge(label: card.name.as_str(), tone: if card.usb { "good" } else { "" })
+                    if Some(card.index) == status.default_card {
+                        badge(label: card.name.as_str(), tone: "good")
+                    } else {
+                        <form method="post" action="/act/audio/card" class="row">
+                            <input type="hidden" name="card" value=(card.index) />
+                            <input type="hidden" name="next" value="/" />
+                            <button class="tiny" title="Send the player's audio to this card">(card.name.clone())</button>
+                        </form>
+                    }
                 }
             </div>
             if status.control.is_none() {

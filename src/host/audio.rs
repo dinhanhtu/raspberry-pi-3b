@@ -208,7 +208,36 @@ async fn sset(level: &str) -> Result<AudioStatus, String> {
     Ok(status().await)
 }
 
-/// Set the hardware mixer; returns the re-read state, not the request.
+/// The asound.conf that pins `card` as ALSA "default" — the same two blocks
+/// /opt/alsa-pick-output.sh writes, so the boot picker and the dashboard's
+/// switch cannot produce different files.
+pub fn asound_conf(card: u32) -> String {
+    format!(
+        "pcm.!default {{ type plug\n  slave.pcm \"hw:{card},0\" }}\nctl.!default {{ type hw\n  card {card} }}\n"
+    )
+}
+
+/// Point ALSA "default" at `card`, then restart MPD so it lets go of the card it
+/// was playing to — MPD holds its device open from the first play until it is
+/// restarted, so a rewritten asound.conf would otherwise wait for the reboot.
+/// The card must exist: a stale index from an open phone tab must not write a
+/// config no player can open.
+pub async fn set_output_card(card: u32) -> Result<AudioStatus, String> {
+    let current = status().await;
+    if !current.cards.iter().any(|known| known.index == card) {
+        return Err(format!("card {card} is not present"));
+    }
+    std::fs::write("/etc/asound.conf", asound_conf(card)).map_err(|err| err.to_string())?;
+    let out = exec::run(&["systemctl", "restart", "mpd"], Duration::from_secs(20)).await;
+    if !out.ok() {
+        return Err(match out.text.trim() {
+            "" => "mpd did not restart".to_string(),
+            text => text.to_string(),
+        });
+    }
+    Ok(status().await)
+}
+
 pub async fn set_level(level: i64) -> Result<AudioStatus, String> {
     sset(&format!("{}%", level.clamp(0, 100))).await
 }
@@ -229,6 +258,13 @@ mod tests {
         );
         assert_eq!(pinned_card("slave.pcm hw:2\n"), Some(2));
         assert_eq!(pinned_card("pcm.!default { type hw }"), None);
+    }
+
+    #[test]
+    fn writes_a_conf_its_own_parser_reads_back() {
+        assert_eq!(pinned_card(&asound_conf(2)), Some(2));
+        assert_eq!(pinned_card(&asound_conf(0)), Some(0));
+        assert!(asound_conf(2).contains("ctl.!default"));
     }
 
     #[test]

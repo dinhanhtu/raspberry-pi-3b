@@ -24,6 +24,9 @@ RestartSec=3
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=full
+# The Card output switch (POST /act/audio/card) pins a card in /etc/asound.conf;
+# ProtectSystem=full makes /etc read-only, so this one file is reopened for it.
+ReadWritePaths=/etc/asound.conf
 ProtectHome=read-only
 ProtectKernelTunables=yes
 ProtectControlGroups=yes
