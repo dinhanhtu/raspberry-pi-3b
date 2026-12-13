@@ -436,9 +436,12 @@ write_files:
     };
     alsa =
     {
+        // No mixer_device/mixer_control_name: the output card varies by boot
+        // (bcm2835 Headphones has a "PCM" control, a USB DAC such as the FiiO
+        // BTR5 exposes none at all), so naming one control makes shairport-sync
+        // log "failed to find mixer control" and fall back to software volume
+        // anyway. Software volume works on every card.
         output_device = "default";
-        mixer_device = "default";
-        mixer_control_name = "PCM";
     };
 - path: /etc/systemd/system/wifi-powersave-off.service
   permissions: '0644'
