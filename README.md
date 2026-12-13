@@ -141,6 +141,29 @@ scope: `specs/001-topcoat-ssr-port/`.
 ./scripts/pi-dlna-playlist.sh out.m3u8 # custom path
 ```
 
+## Choose the output, or play to two at once
+
+The Player page's **Card output** lists every ALSA card: the active one is a
+badge, every other one is a button that pins it in `/etc/asound.conf` and
+restarts MPD (`POST /act/audio/card`). The BTR5 is a USB sound card
+(`FiiO BTR5`, card 2), so it is picked there like any DAC — and it is the
+BTR5's USB input, not its Bluetooth one, that carries the audio.
+
+A Bluetooth speaker is not a card: it is an A2DP link, which on a box with no
+PulseAudio is BlueALSA's job. The script gives MPD one output per speaker and
+leaves it enabled beside the card, so the same track reaches both:
+
+```bash
+./scripts/pi-bt-output.sh "HOCO HC35" # pair, trust, connect, add the output
+mpc outputs                          # USB DAC + HOCO HC35, both enabled
+mpc disable "HOCO HC35"              # back to the wired card alone
+```
+
+A speaker that is switched off refuses its own output; the card keeps playing.
+`/etc/mpd.d/*.conf` holds those outputs, pulled in by one `include` line in
+`/etc/mpd.conf`, so the dashboard's card switch and `pi-bt-output.sh` never edit
+the same file.
+
 ## Partition layout
 
 | partition | size | label | content |

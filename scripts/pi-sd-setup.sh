@@ -401,6 +401,10 @@ write_files:
         device  "default"
         mixer_type "none"
     }
+
+    # One output per Bluetooth speaker (BlueALSA A2DP), written by
+    # scripts/pi-bt-output.sh. The glob matches nothing until one is added.
+    include "/etc/mpd.d/*.conf"
 - path: /etc/upmpdcli.conf
   permissions: '0644'
   content: |
@@ -514,7 +518,8 @@ $(sed 's/^/    /' "$UNIT_SRC")
     # is in the archive (4.3.7 on trixie) — it is what makes an iPhone or iPad
     # list the Pi as an AirPlay speaker.
     apt-get install -y -o Dpkg::Options::=--force-confold \
-        minidlna samba curl mpd mpc alsa-utils python3 bluez shairport-sync
+        minidlna samba curl mpd mpc alsa-utils python3 bluez shairport-sync \
+        bluez-alsa-utils
 
     # Optional UPnP renderer. Without it the Pi still serves DLNA and plays via
     # MPD; it just cannot be *targeted* by a control point. Never fatal.
@@ -544,6 +549,10 @@ $(sed 's/^/    /' "$UNIT_SRC")
     # AirPlay audio goes to ALSA "default", which alsa-pick-output points at the
     # USB DAC (or the jack) above — same output MPD and upmpdcli use.
     systemctl enable --now shairport-sync
+    # BlueALSA is the A2DP source a Bluetooth speaker is played to through a
+    # plain ALSA PCM (no PulseAudio on this box); scripts/pi-bt-output.sh adds
+    # the matching MPD output, one per speaker.
+    systemctl enable --now bluealsa
     # alsa-pick-output must run before mpd so "default" points at the DAC.
     systemctl enable alsa-pick-output
     systemctl start alsa-pick-output || true
@@ -610,6 +619,7 @@ echo "  1. SSH in: ssh ${PI_USER}@${PI_HOSTNAME}.local"
 echo "  2. Authenticate Tailscale: sudo tailscale up"
 echo "  3. minidlna status: http://${PI_HOSTNAME}.local:8200"
 echo "     AirPlay: \"RaspberryPi AirPlay\" in the iPhone/iPad AirPlay menu"
+echo "     Bluetooth speaker: ./scripts/pi-bt-output.sh \"<name>\" (plays beside the card)"
 echo "  4. NAS access: smb://${PI_HOSTNAME}.local/music"
 echo "  5. Connect foobar2000/VLC via UPnP — 'RaspberryPi Music'"
 echo "  6. Dashboard: http://${PI_HOSTNAME}.local:8080"
