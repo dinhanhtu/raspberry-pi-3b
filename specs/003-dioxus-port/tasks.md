@@ -100,8 +100,8 @@ verified before these exist.
 
 **Goal**: `/` is the most-used page; it proves the port.
 
-- [ ] RPI-DIOX-FE-002 [US2] [CT:RPI-DIOX-CT-003] `src/app/panels/player.rs`: artwork with the `(uri, art)`-keyed refetch so a volume change never re-requests the image, title/artist/album/progress, and the seek row (~15m, ~18k tok, human ~2h)
-- [ ] RPI-DIOX-FE-003 [US2] `src/app/panels/player_controls.rs`: play/pause, next/prev, shuffle/repeat, MPD volume, the in-place "Now playing" swap and the queue list with its add/remove (~15m, ~18k tok, human ~2h)
+- [x] RPI-DIOX-FE-002 [US2] [CT:RPI-DIOX-CT-003] `src/app/panels/player.rs`: artwork with the `(uri, art)`-keyed refetch so a volume change never re-requests the image, title/artist/album/progress, and the seek row (~15m, ~18k tok, human ~2h)
+- [x] RPI-DIOX-FE-003 [US2] `src/app/panels/player_controls.rs`: play/pause, next/prev, shuffle/repeat, MPD volume, the in-place "Now playing" swap and the queue list with its add/remove (~15m, ~18k tok, human ~2h)
 - [ ] RPI-DIOX-QA-002 [US2] [CT:RPI-DIOX-CT-002] parity test for `/` against `parity/player.json`, and a network-log test proving a volume change sends one action request and no `/art` request (~10m, ~10k tok, human ~1h)
 
 **Phase estimate**: ~3 tasks, ~13m AI time, ~46k tokens, human ~5h
