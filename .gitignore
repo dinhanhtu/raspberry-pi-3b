@@ -9,3 +9,4 @@ secrets.env
 .secrets.env
 .ai-workspace
 .em-sdd
+.serena/
