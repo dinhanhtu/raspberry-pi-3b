@@ -395,11 +395,17 @@ write_files:
     # USB DAC first. The Pi 3B's own 3.5mm jack is PWM off the SoC (~11 bits,
     # audible noise), so it is only the fallback when no USB card is present.
     # /etc/asound.conf pins card order; "default" follows it.
+    #
+    # A pipe, not an ALSA output: pi-dash reads this FIFO, holds the stream by
+    # the delay set in its panel (so the wired speakers can be lined up with a
+    # Bluetooth one) and applies that output's own level, then plays it to
+    # "default". Neither the alsa nor the fifo output can do that - the fifo
+    # plugin keeps its own read end and discards whatever a slow reader left.
     audio_output {
-        type    "alsa"
+        type    "pipe"
         name    "USB DAC"
-        device  "default"
-        mixer_type "none"
+        command "cat > /run/pi-dash/card.pcm"
+        format  "44100:16:2"
     }
 
     # One output per Bluetooth speaker (BlueALSA A2DP), written by

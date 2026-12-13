@@ -12,6 +12,15 @@ mod ui;
 
 fn main() {
     let cfg = config::Config::from_env();
+    // The card output plays through this stage; start it before the server so
+    // the FIFO is open before MPD reopens its pipe output.
+    let stage = host::shape::start(&cfg.state_dir.join("shape.conf"));
+    if stage != host::shape::Shape::default() {
+        eprintln!(
+            "delay stage: level {}%, delay {} ms",
+            stage.level, stage.delay_ms
+        );
+    }
     // topcoat::start reads HOST/PORT from the environment; the process is still
     // single-threaded here, so mutating it is sound.
     unsafe {
@@ -20,6 +29,25 @@ fn main() {
     }
     let runtime = tokio::runtime::Runtime::new().expect("tokio runtime");
     runtime.block_on(async move {
+        // A restart of this process leaves MPD's pipe output writing into a
+        // FIFO nobody reads. Cycling just that output is enough to re-open it
+        // and leaves every other output alone.
+        let port = cfg.mpd_port.to_string();
+        for verb in ["disable", "enable"] {
+            let _ = exec::run(
+                &[
+                    "mpc",
+                    "-h",
+                    &cfg.mpd_host,
+                    "-p",
+                    &port,
+                    verb,
+                    host::shape::OUTPUT,
+                ],
+                std::time::Duration::from_secs(3),
+            )
+            .await;
+        }
         topcoat::start(app::router(cfg)).await.expect("server");
     });
 }

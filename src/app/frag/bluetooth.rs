@@ -6,6 +6,7 @@ use topcoat::context::Cx;
 use topcoat::router::route;
 use topcoat::view::{View, ViewExt, ViewHandle, component, view};
 
+use crate::host::audio;
 use crate::host::bluetooth;
 use crate::ui::{badge, empty};
 
@@ -20,6 +21,7 @@ pub async fn panel_route(cx: &Cx) -> Result<ViewHandle> {
 pub async fn render(cx: &Cx) -> Result<impl View> {
     let _ = cx;
     let status = bluetooth::status().await;
+    let levels = audio::bt_controls().await;
     let controller = status.controller;
     let adapter = if controller.name.is_empty() {
         "no adapter".to_string()
@@ -66,6 +68,24 @@ pub async fn render(cx: &Cx) -> Result<impl View> {
                     <button class="tiny">"Scan"</button>
                 </form>
             </div>
+            if levels.is_empty() {
+                <p class="muted small" style="margin-top:12px">
+                    "Each connected speaker has its own level here while its link is open — play to it once and the slider appears."
+                </p>
+            } else {
+                <div class="stack" style="margin-top:12px">
+                    for control in &levels {
+                        <form method="post" action="/act/bluetooth/volume" class="row">
+                            <input type="hidden" name="control" value=(control.name.clone()) />
+                            <input type="hidden" name="next" value="/bluetooth" />
+                            <span class="small">(control.name.as_str())</span>
+                            <input type="range" name="level" min="0" max="100" step="5"
+                                   value=(control.level.unwrap_or(100)) aria-label="Speaker level" />
+                            <button class="tiny">"Set"</button>
+                        </form>
+                    }
+                </div>
+            }
             if status.devices.is_empty() {
                 empty(text: "No devices known. Power on the adapter and scan.")
             } else {

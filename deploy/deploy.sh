@@ -58,6 +58,15 @@ ssh "$TARGET" '
 set -e
 sudo install -m 0755 /tmp/pi-dash.new /mnt/data/pi-dash
 sudo install -m 0644 /tmp/pi-dash.service /etc/systemd/system/pi-dash.service
+# The FIFO has to exist before mpd opens its pipe output on the next boot;
+# the dashboard recreates it too, but this keeps the boot order independent.
+sudo install -d -m 0755 /run/pi-dash
+sudo install -d -m 0755 /var/lib/pi-dash
+if [ ! -p /run/pi-dash/card.pcm ]; then sudo rm -f /run/pi-dash/card.pcm; sudo mkfifo -m 0666 /run/pi-dash/card.pcm; fi
+# mkfifo mode is masked by the umask; MPD writes here as its own user.
+sudo chmod 0666 /run/pi-dash/card.pcm
+printf "d /run/pi-dash 0755 root root -\np /run/pi-dash/card.pcm 0666 root root -\nd /var/lib/pi-dash 0755 root root -\n" | sudo tee /etc/tmpfiles.d/pi-dash.conf >/dev/null
+sudo systemd-tmpfiles --create /etc/tmpfiles.d/pi-dash.conf
 # The Python server this replaces; it would fight for port 8080.
 sudo systemctl disable --now pi-dashboard.service 2>/dev/null || true
 sudo systemctl daemon-reload

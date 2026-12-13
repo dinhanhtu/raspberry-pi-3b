@@ -3,6 +3,10 @@ Description=Raspberry Pi audio dashboard (pi-dash, Rust)
 Documentation=https://github.com/travis/raspberry-pi-3b
 After=network-online.target mpd.service
 Wants=network-online.target
+# MPD's card output is a pipe into /run/pi-dash/card.pcm: opening a FIFO for
+# writing blocks until a reader exists, so the dashboard's stage must already
+# be running when MPD (re)opens that output.
+Before=mpd.service
 
 [Service]
 Type=simple
@@ -20,6 +24,12 @@ Environment=PI_DASH_PORT=8080
 EnvironmentFile=-/etc/pi-dash.env
 Restart=always
 RestartSec=3
+# /run/pi-dash holds the card FIFO the player writes into; /var/lib/pi-dash
+# holds the delay-stage knobs, so both survive a dashboard restart.
+RuntimeDirectory=pi-dash
+RuntimeDirectoryMode=0755
+StateDirectory=pi-dash
+StateDirectoryMode=0755
 
 NoNewPrivileges=yes
 PrivateTmp=yes

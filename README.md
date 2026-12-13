@@ -164,6 +164,24 @@ A speaker that is switched off refuses its own output; the card keeps playing.
 `/etc/mpd.conf`, so the dashboard's card switch and `pi-bt-output.sh` never edit
 the same file.
 
+Each output then has its own level, which is what makes the pair usable:
+
+- **Wired card** - MPD's card output is a `pipe` into `/run/pi-dash/card.pcm`,
+  not an ALSA output. The dashboard's **Delay stage** reads that FIFO and both
+  sets that output's level and holds it back by up to 2 s, so the wired
+  speakers can be lined up with a Bluetooth one (A2DP lags by roughly a
+  second). The delay is applied live: nothing restarts. When the stream goes
+  quiet for 1.5 s the stage closes the card again, so AirPlay or another player
+  can use it.
+- **Bluetooth speaker** - each open A2DP link has an ALSA control on the
+  `bluealsa` device; the Bluetooth panel lists one slider per link and pushes
+  the level over AVRCP. The control exists only while the link is open.
+
+MPD's own volume still scales the whole player; these two trims sit under it.
+The unit and `deploy/deploy.sh` create `/run/pi-dash/card.pcm` (0666) and
+`/var/lib/pi-dash` (the saved knobs); both are also a `tmpfiles.d` entry so the
+FIFO exists before MPD opens its pipe on boot.
+
 ## Partition layout
 
 | partition | size | label | content |

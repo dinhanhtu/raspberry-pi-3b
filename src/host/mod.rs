@@ -5,5 +5,6 @@
 pub mod audio;
 pub mod bluetooth;
 pub mod library;
+pub mod shape;
 pub mod system;
 pub mod wifi;

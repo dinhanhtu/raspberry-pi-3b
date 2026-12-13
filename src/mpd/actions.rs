@@ -92,6 +92,7 @@ mod tests {
         Config {
             data_dir: "/mnt/data".into(),
             music_dir: "/mnt/data/music".into(),
+            state_dir: "/nonexistent".into(),
             minidlna_db: "/nonexistent".into(),
             mpd_host: host,
             mpd_port: port,

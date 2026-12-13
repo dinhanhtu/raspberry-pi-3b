@@ -217,9 +217,9 @@ pub fn asound_conf(card: u32) -> String {
     )
 }
 
-/// Point ALSA "default" at `card`, then restart MPD so it lets go of the card it
-/// was playing to — MPD holds its device open from the first play until it is
-/// restarted, so a rewritten asound.conf would otherwise wait for the reboot.
+/// Point ALSA "default" at `card`. The player no longer holds the card itself —
+/// its output goes through the delay stage — so only that stage has to reopen
+/// its device; MPD keeps playing, and the other outputs are not disturbed.
 /// The card must exist: a stale index from an open phone tab must not write a
 /// config no player can open.
 pub async fn set_output_card(card: u32) -> Result<AudioStatus, String> {
@@ -228,13 +228,7 @@ pub async fn set_output_card(card: u32) -> Result<AudioStatus, String> {
         return Err(format!("card {card} is not present"));
     }
     std::fs::write("/etc/asound.conf", asound_conf(card)).map_err(|err| err.to_string())?;
-    let out = exec::run(&["systemctl", "restart", "mpd"], Duration::from_secs(20)).await;
-    if !out.ok() {
-        return Err(match out.text.trim() {
-            "" => "mpd did not restart".to_string(),
-            text => text.to_string(),
-        });
-    }
+    crate::host::shape::restart();
     Ok(status().await)
 }
 
@@ -244,6 +238,62 @@ pub async fn set_level(level: i64) -> Result<AudioStatus, String> {
 
 pub async fn set_muted(muted: bool) -> Result<AudioStatus, String> {
     sset(if muted { "mute" } else { "unmute" }).await
+}
+
+/// One Bluetooth link's own volume, as bluealsa exposes it. The control is
+/// created when the A2DP transport opens and removed when it closes, so this
+/// list is exactly "the speakers playing right now".
+pub struct BtControl {
+    pub name: String,
+    pub level: Option<i64>,
+}
+
+pub async fn bt_controls() -> Vec<BtControl> {
+    let out = exec::run(
+        &["amixer", "-D", "bluealsa", "scontrols"],
+        Duration::from_secs(3),
+    )
+    .await;
+    if !out.ok() {
+        return Vec::new();
+    }
+    let mut controls = Vec::new();
+    for name in parse_scontrols(&out.text) {
+        let get = exec::run(
+            &["amixer", "-D", "bluealsa", "sget", &name],
+            Duration::from_secs(3),
+        )
+        .await;
+        let level = if get.ok() {
+            parse_sget(&get.text).0
+        } else {
+            None
+        };
+        controls.push(BtControl { name, level });
+    }
+    controls
+}
+
+/// Set one speaker's level over AVRCP. The name is matched against the
+/// controls that exist now, so a stale phone tab cannot pass any argument it
+/// likes to amixer.
+pub async fn set_bt_level(name: &str, level: i64) -> Result<(), String> {
+    if !bt_controls().await.iter().any(|control| control.name == name) {
+        return Err(format!("no Bluetooth output named {name}"));
+    }
+    let value = format!("{}%", level.clamp(0, 100));
+    let out = exec::run(
+        &["amixer", "-D", "bluealsa", "sset", name, &value],
+        Duration::from_secs(3),
+    )
+    .await;
+    if !out.ok() {
+        return Err(match out.text.trim() {
+            "" => "amixer failed".to_string(),
+            text => text.to_string(),
+        });
+    }
+    Ok(())
 }
 
 #[cfg(test)]

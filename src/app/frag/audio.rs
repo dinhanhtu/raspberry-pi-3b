@@ -8,6 +8,7 @@ use topcoat::router::route;
 use topcoat::view::{View, ViewExt, ViewHandle, component, view};
 
 use crate::host::audio;
+use crate::host::shape;
 use crate::ui::{badge, empty, meter};
 
 /// GET /frag/audio — the polled endpoint. It renders only the panel, never
@@ -31,6 +32,12 @@ pub async fn render(cx: &Cx) -> Result<impl View> {
     let percent = level.clamp(0, 100) as f64;
     let mute_target = if muted { "0" } else { "1" };
     let mute_label = if muted { "Unmute" } else { "Mute" };
+    let stage = shape::status();
+    let stage_tone = if stage.ready { "good" } else { "bad" };
+    let stage_state = if stage.ready { "live" } else { "waiting" };
+    let stage_error = stage.error.clone().unwrap_or_default();
+    let stage_delay = format!("{} ms", stage.shape.delay_ms);
+    let stage_level = format!("{}%", stage.shape.level);
     Ok(view! {
         <section class="card" data-live="/frag/audio" data-interval="5000">
             <div class="spread">
@@ -70,6 +77,28 @@ pub async fn render(cx: &Cx) -> Result<impl View> {
                     <input type="hidden" name="next" value="/" />
                     <button class="tiny">(mute_label)</button>
                 </form>
+            }
+            <div class="spread" style="margin-top:16px">
+                <span class="muted small">"Delay stage"</span>
+                badge(label: stage_state, tone: stage_tone)
+            </div>
+            <p class="muted small">
+                "The player's card output runs through this stage: it sets that output's own level and holds it back so the wired speakers can be lined up with a Bluetooth one (that speaker reaches you about a second late)."
+            </p>
+            <form method="post" action="/act/audio/level" class="row">
+                <input type="range" name="level" min="0" max="100" value=(stage.shape.level) />
+                <span class="mono">(stage_level)</span>
+                <button class="tiny">"Set level"</button>
+                <input type="hidden" name="next" value="/" />
+            </form>
+            <form method="post" action="/act/audio/delay" class="row">
+                <input type="range" name="delay_ms" min="0" max=(shape::MAX_DELAY_MS) step="50" value=(stage.shape.delay_ms) />
+                <span class="mono">(stage_delay)</span>
+                <button class="tiny">"Set delay"</button>
+                <input type="hidden" name="next" value="/" />
+            </form>
+            if !stage_error.is_empty() {
+                <p class="muted small">(stage_error)</p>
             }
         </section>
     })

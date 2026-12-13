@@ -8,6 +8,8 @@ use std::path::PathBuf;
 pub struct Config {
     pub data_dir: PathBuf,
     pub music_dir: PathBuf,
+    /// Where the dashboard keeps its own state (delay-stage knobs).
+    pub state_dir: PathBuf,
     pub minidlna_db: PathBuf,
     pub mpd_host: String,
     pub mpd_port: u16,
@@ -42,6 +44,7 @@ impl Config {
         Config {
             data_dir: PathBuf::from(get("PI_DATA_DIR", "/mnt/data")),
             music_dir: PathBuf::from(get("PI_MUSIC_DIR", "/mnt/data/music")),
+            state_dir: PathBuf::from(get("PI_STATE_DIR", "/var/lib/pi-dash")),
             minidlna_db: PathBuf::from(get("MINIDLNA_DB", "/var/cache/minidlna/files.db")),
             mpd_host: get("MPD_HOST", "127.0.0.1"),
             mpd_port: num("MPD_PORT", 6600),
@@ -57,9 +60,10 @@ impl Config {
 mod tests {
     use super::*;
 
-    const KEYS: [&str; 9] = [
+    const KEYS: [&str; 10] = [
         "PI_DATA_DIR",
         "PI_MUSIC_DIR",
+        "PI_STATE_DIR",
         "MINIDLNA_DB",
         "MPD_HOST",
         "MPD_PORT",
@@ -79,6 +83,7 @@ mod tests {
         let cfg = Config::from_env();
         assert_eq!(cfg.data_dir, PathBuf::from("/mnt/data"));
         assert_eq!(cfg.music_dir, PathBuf::from("/mnt/data/music"));
+        assert_eq!(cfg.state_dir, PathBuf::from("/var/lib/pi-dash"));
         assert_eq!(
             cfg.minidlna_db,
             PathBuf::from("/var/cache/minidlna/files.db")

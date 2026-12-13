@@ -6,6 +6,7 @@ use topcoat::context::Cx;
 use topcoat::router::{content::Form, response::Response, route};
 
 use super::super::respond;
+use crate::host::audio;
 use crate::host::bluetooth;
 
 #[derive(Debug, Deserialize)]
@@ -22,6 +23,30 @@ pub struct ScanForm {
     pub seconds: Option<i64>,
     #[serde(default)]
     pub next: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct VolumeForm {
+    #[serde(default)]
+    pub control: Option<String>,
+    #[serde(default)]
+    pub level: Option<i64>,
+    #[serde(default)]
+    pub next: Option<String>,
+}
+
+#[route(POST "./volume")]
+async fn volume(cx: &Cx, Form(form): Form<VolumeForm>) -> Result<Response> {
+    let _ = cx;
+    let target = respond::target(&form.next, "/bluetooth");
+    let (Some(control), Some(level)) = (form.control.as_deref(), form.level) else {
+        return Ok(respond::flash_redirect(
+            &target,
+            Err("no speaker or level sent".into()),
+        ));
+    };
+    let outcome = audio::set_bt_level(control, level).await;
+    Ok(respond::flash_redirect(&target, outcome))
 }
 
 #[derive(Debug, Deserialize)]
