@@ -74,7 +74,9 @@ pub async fn render(cx: &Cx) -> Result<impl View> {
     let stage_state = if stage.ready { "live" } else { "waiting" };
     let stage_error = stage.error.clone().unwrap_or_default();
     let airplay = crate::host::airplay::status();
-    let airplay_state = if airplay.streaming {
+    let airplay_state = if airplay.measuring {
+        "measuring"
+    } else if airplay.streaming {
         "streaming"
     } else if airplay.running {
         "idle"
@@ -94,7 +96,9 @@ pub async fn render(cx: &Cx) -> Result<impl View> {
         .filter(|link| !link.live)
         .map(|link| link.label.as_str())
         .collect();
-    let airplay_detail = if !airplay.streaming {
+    let airplay_detail = if airplay.measuring {
+        "The chirp run is holding the outputs while it measures. A receiver that starts from a stopped run takes them back; Apply or Start over on the measure page hands them back at once.".to_string()
+    } else if !airplay.streaming {
         "The receiver plays into a loopback; when AirPlay starts the router takes the card over and MPD stops.".to_string()
     } else if airplay.wired && live.is_empty() && dead.is_empty() {
         "Playing to the wired output only — no Bluetooth sink is configured.".to_string()

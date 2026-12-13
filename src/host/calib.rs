@@ -82,20 +82,25 @@ fn silence(ms: u32, out: &mut Vec<u8>) {
     out.resize(out.len() + frames * shape::FRAME, 0);
 }
 
-/// The tone a stream plays when it has nothing to say. A Bluetooth speaker
-/// treats digital zeros as silence and drops its amplifier after a few seconds,
-/// then clicks back on when the chirp's copy arrives - the noise heard between
-/// the wired chirp and the speaker's. Twenty-five hertz is under what a small
-/// driver reproduces and two octaves under the chirp, so it is nothing to a
-/// listener and nothing to the measurement, but it is not zeros.
-const KEEPALIVE_HZ: f64 = 25.0;
-const KEEPALIVE_LEVEL: f32 = 0.02;
+/// What a stream plays when it has nothing to say. Zeroes are not enough: a
+/// Bluetooth speaker drops its amplifier after a few seconds of digital
+/// silence, then clicks back on under the chirp's copy - the noise heard between
+/// the wired chirp and the speaker's, and the reason a chirp can arrive at an
+/// amplifier that is still waking. A subsonic tone is not enough either: it is
+/// real bytes in the stream but nothing the driver moves, so the speaker hears
+/// silence anyway. Quiet noise is in band, moves the cone, and sits about 26 dB
+/// under the chirp - the measurement's own floor is far below that.
+const KEEPALIVE_LEVEL: f32 = 0.01;
 
 fn keepalive(ms: u32, out: &mut Vec<u8>) {
     let frames = (u64::from(shape::RATE) * u64::from(ms) / 1_000) as usize;
-    let step = std::f64::consts::TAU * KEEPALIVE_HZ / f64::from(shape::RATE);
-    for index in 0..frames {
-        push_frame(out, ((index as f64 * step).sin() as f32) * KEEPALIVE_LEVEL);
+    // A 32-bit LCG: the same bytes on every build, no dependency, and flat
+    // enough that no one pitch sits in the recording.
+    let mut seed = 0x2545_f491u32;
+    for _ in 0..frames {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let noise = ((seed >> 8) as f32 / (1u32 << 24) as f32) * 2.0 - 1.0;
+        push_frame(out, noise * KEEPALIVE_LEVEL);
     }
 }
 

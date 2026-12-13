@@ -87,6 +87,8 @@ pub struct BtLink {
 pub struct Status {
     pub running: bool,
     pub streaming: bool,
+    /// A chirp run owns the outputs, so a receiver waits behind it.
+    pub measuring: bool,
     pub wired: bool,
     pub bt: Vec<BtLink>,
     pub frames: u64,
@@ -98,6 +100,7 @@ impl Status {
         Status {
             running: false,
             streaming: false,
+            measuring: false,
             wired: false,
             bt: Vec::new(),
             frames: 0,
@@ -143,9 +146,22 @@ struct Burst {
     /// say, so a page that stops chirping still tells the router it is there;
     /// this is what [`HOLD_MAX`] is measured from.
     touched: Instant,
+    /// Whether this stream only holds the links warm rather than chirping: a
+    /// run that has been stopped keeps the speakers awake, and a receiver that
+    /// starts in the meantime takes the outputs back instead of playing into a
+    /// card this stream is holding.
+    holding: bool,
 }
 
 static BURST: Mutex<Option<Burst>> = Mutex::new(None);
+
+/// Whether the queued stream is holding the links warm rather than chirping.
+fn holding() -> bool {
+    TESTING.load(Ordering::Relaxed)
+        && BURST
+            .lock()
+            .is_ok_and(|slot| slot.as_ref().is_some_and(|b| b.holding))
+}
 static TESTING: AtomicBool = AtomicBool::new(false);
 /// Since when the outputs have been fed without a gap, if they have.
 static WARM: Mutex<Option<Instant>> = Mutex::new(None);
@@ -180,12 +196,27 @@ pub fn stream(head: Vec<u8>, body: Vec<u8>) -> Result<(), String> {
         started: None,
         queued: Instant::now(),
         touched: Instant::now(),
+        holding: false,
     });
     TESTING.store(true, Ordering::Relaxed);
     if let Ok(mut warm) = WARM.lock()
         && warm.is_none()
     {
         *warm = Some(Instant::now());
+    }
+    Ok(())
+}
+
+/// Keep the links warm with `body` instead of chirping: the measuring is over,
+/// but a speaker that goes quiet closes its link and has to wake again. A
+/// receiver that starts before the run is applied takes the outputs straight
+/// back - a held link is not worth an AirPlay session with no card to play into.
+pub fn hold(body: Vec<u8>) -> Result<(), String> {
+    stream(Vec::new(), body)?;
+    if let Ok(mut slot) = BURST.lock()
+        && let Some(burst) = slot.as_mut()
+    {
+        burst.holding = true;
     }
     Ok(())
 }
@@ -274,6 +305,7 @@ pub fn status() -> Status {
     Status {
         running: true,
         streaming: inner.streaming.load(Ordering::Relaxed),
+        measuring: testing(),
         wired: inner.wired.load(Ordering::Relaxed),
         bt: inner
             .labels
@@ -381,6 +413,13 @@ fn session(inner: &Inner, route: &Route, capture: &mut Child) {
             }
         }
         let sender = sender_active();
+        // A receiver starting while the stream only holds the links warm takes
+        // the outputs back: the measuring is over, and a warm link is not worth
+        // an AirPlay session that cannot open the card.
+        if sender && holding() {
+            stop();
+            record(inner, None);
+        }
         let pending = testing();
         let streaming = inner.streaming.load(Ordering::Relaxed);
         // A burst keeps the outputs taken until its last frame is out; then the
@@ -962,6 +1001,7 @@ mod tests {
         let status = Status {
             running: true,
             streaming: false,
+            measuring: false,
             wired: false,
             bt: vec![
                 BtLink {
@@ -1054,5 +1094,18 @@ mod tests {
             "a stopped stream has fed nobody since"
         );
         assert!(!stop(), "there is nothing left to stop");
+        // A stopped run holds the links warm instead of chirping, and that hold
+        // is what a starting receiver takes back: the session loop asks
+        // `holding` before a stream keeps the outputs, so the flag has to mean
+        // exactly the stopped-run case and not a chirp in flight.
+        let warm = vec![1u8; shape::FRAME];
+        hold(warm.clone()).expect("a hold needs a body");
+        assert!(holding(), "a hold keeps the links warm");
+        stop();
+        assert!(!holding(), "a stopped hold holds nothing");
+        stream(Vec::new(), warm).expect("stream");
+        assert!(!holding(), "a chirp run is not a hold");
+        stop();
+        assert!(!holding());
     }
 }

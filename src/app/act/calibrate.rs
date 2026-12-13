@@ -235,7 +235,7 @@ async fn chirps_start(cx: &Cx, Json(form): Json<ChirpsForm>) -> Result<Json<Repl
 #[route(POST "./chirps/stop")]
 async fn chirps_stop(cx: &Cx) -> Result<Json<Reply>> {
     let _ = cx;
-    match airplay::stream(Vec::new(), calib::hold_frames()) {
+    match airplay::hold(calib::hold_frames()) {
         Ok(()) => Ok(Json(Reply {
             ok: true,
             playing: Some(true),
