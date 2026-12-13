@@ -213,6 +213,31 @@
     return pcm;
   }
 
+  // One speaker's line in the results table. A file measurement answers only
+  // for the speaker it was recorded for, so its line is written the moment the
+  // take is read - waiting for Apply left the table saying nothing measured
+  // while the number sat in a grey line below it.
+  function writeRow(label, heard, next) {
+    if (!results) return;
+    const placeholder = results.querySelector("[data-cal-placeholder]");
+    if (placeholder) placeholder.remove();
+    let line = results.querySelector('[data-cal-row="' + label + '"]');
+    if (!line) {
+      line = document.createElement("tr");
+      line.setAttribute("data-cal-row", label);
+      line.append(
+        document.createElement("td"),
+        document.createElement("td"),
+        document.createElement("td"),
+      );
+      results.append(line);
+    }
+    const cells = line.children;
+    cells[0].textContent = label;
+    cells[1].textContent = heard;
+    cells[2].textContent = next;
+  }
+
   function publish(reply) {
     if (!results) return;
     results.textContent = "";
@@ -230,18 +255,13 @@
       const written = (reply.sinks || []).find(function (knob) {
         return knob.label === label;
       });
-      const line = document.createElement("tr");
-      const name = document.createElement("td");
-      name.textContent = label;
-      const heard = document.createElement("td");
-      heard.textContent =
+      writeRow(
+        label,
         measured[label] === undefined
           ? "—"
-          : Math.round(measured[label]) + " ms late";
-      const next = document.createElement("td");
-      next.textContent = written ? written.delay_ms + " ms" : "unchanged";
-      line.append(name, heard, next);
-      results.append(line);
+          : Math.round(measured[label]) + " ms late",
+        written ? written.delay_ms + " ms" : "unchanged",
+      );
       const now = document.querySelector('[data-cal-now="' + label + '"]');
       if (now && written) now.textContent = written.delay_ms + " ms";
     });
@@ -389,11 +409,18 @@
       });
       if (row) row.dataset.delta = String(reply.delta_ms);
       state(label, Math.round(reply.delta_ms) + " ms late");
+      writeRow(
+        label,
+        Math.round(reply.delta_ms) + " ms late",
+        "apply to write it",
+      );
       say(label + ": " + Math.round(reply.delta_ms) + " ms late, from the file.");
       apply.disabled = false;
     } catch (error) {
+      const why = error && error.message ? error.message : String(error);
       state(label, "failed");
-      say(String(error && error.message ? error.message : error));
+      writeRow(label, "failed", why);
+      say(why);
     } finally {
       input.value = "";
     }

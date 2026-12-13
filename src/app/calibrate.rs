@@ -70,7 +70,7 @@ pub async fn calibrate_page(cx: &Cx) -> Result<impl View> {
                         <tr><th>"Speaker"</th><th>"Heard"</th><th>"New delay"</th></tr>
                     </thead>
                     <tbody id="cal-results">
-                        <tr><td class="muted small" colspan="3">"nothing measured yet"</td></tr>
+                        <tr data-cal-placeholder="yes"><td class="muted small" colspan="3">"nothing measured yet"</td></tr>
                     </tbody>
                 </table>
                 <p id="cal-log" class="muted small"></p>
