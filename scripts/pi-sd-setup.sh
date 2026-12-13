@@ -68,8 +68,17 @@ IMAGE_URL="${IMAGE_URL:-https://downloads.raspberrypi.com/raspios_lite_armhf/ima
 IMAGE_FILE="${IMAGE_FILE:-/tmp/raspios.img.xz}"
 
 # The dashboard ships on the data partition, so a freshly flashed card serves it
-# on first boot without a separate deploy step.
-DASHBOARD_SRC="$REPO_DIR/dashboard"
+# on first boot without a separate deploy step. It is one static armv7 binary
+# with its CSS and JS embedded: build it with
+#   cargo zigbuild --release --target armv7-unknown-linux-musleabihf
+PI_BINARY="$REPO_DIR/target/armv7-unknown-linux-musleabihf/release/pi-dash"
+# The same unit deploy.sh installs, inlined into cloud-init below so the two
+# cannot drift.
+UNIT_SRC="$REPO_DIR/deploy/pi-dash.service"
+[[ -f "$UNIT_SRC" ]] || {
+    echo "missing $UNIT_SRC" >&2
+    exit 1
+}
 
 # --- Validation ---
 if [[ -z "$DEVICE" ]]; then
@@ -450,28 +459,10 @@ write_files:
 
     [Install]
     WantedBy=multi-user.target
-- path: /etc/systemd/system/pi-dashboard.service
+- path: /etc/systemd/system/pi-dash.service
   permissions: '0644'
   content: |
-    [Unit]
-    Description=Raspberry Pi audio dashboard
-    After=network-online.target mpd.service
-    Wants=network-online.target
-
-    [Service]
-    Type=simple
-    User=root
-    WorkingDirectory=/mnt/data/dashboard
-    ExecStart=/usr/bin/python3 /mnt/data/dashboard/server.py --host 0.0.0.0 --port 8080
-    Restart=always
-    RestartSec=3
-    NoNewPrivileges=yes
-    PrivateTmp=yes
-    ProtectSystem=full
-    ProtectHome=read-only
-
-    [Install]
-    WantedBy=multi-user.target
+$(sed 's/^/    /' "$UNIT_SRC")
 - path: /opt/setup-services.sh
   permissions: '0755'
   content: |
@@ -535,10 +526,9 @@ write_files:
     systemctl enable --now mpd
     systemctl enable --now upmpdcli 2>/dev/null || true
 
-    # The dashboard is stdlib-only Python; it needs no venv and no pip.
-    # Skipped rather than failed when the card was flashed without it.
-    if [ -f /mnt/data/dashboard/server.py ]; then
-        systemctl enable --now pi-dashboard
+    # Skipped rather than failed when the card was flashed without the binary.
+    if [ -x /mnt/data/pi-dash ]; then
+        systemctl enable --now pi-dash
     fi
 
     echo "=== Setup complete! ==="
@@ -558,15 +548,13 @@ mkdir -p "$DATA_MNT/music"
 
 # The dashboard rides along on every mode, including --config-only and
 # --os-only, so the card always carries the same revision as this repo.
-if [[ -d "$DASHBOARD_SRC" ]]; then
-    echo "        installing dashboard from $DASHBOARD_SRC"
-    rm -rf "${DATA_MNT:?}/dashboard"
-    mkdir -p "$DATA_MNT/dashboard"
-    # deploy.sh and tests are workstation-side; they have no business on the Pi.
-    rsync -a --exclude '__pycache__' --exclude '*.pyc' --exclude 'deploy.sh' \
-        --exclude 'tests' "$DASHBOARD_SRC/" "$DATA_MNT/dashboard/"
+if [[ -f "$PI_BINARY" ]]; then
+    echo "        installing dashboard binary from $PI_BINARY"
+    install -m 0755 "$PI_BINARY" "${DATA_MNT:?}/pi-dash"
 else
-    echo "        dashboard source missing at $DASHBOARD_SRC, skipping"
+    echo "        dashboard binary missing at $PI_BINARY"
+    echo "        build it with: ./deploy/deploy.sh --build-only"
+    echo "        (a flashed card without it has no dashboard until you deploy)"
 fi
 
 # --- Step 6: Copy music ---

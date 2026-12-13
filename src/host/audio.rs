@@ -1,0 +1,298 @@
+// ALSA card inventory and hardware mixer via amixer.
+//
+// MPD runs a software mixer, so MPD volume and the card's hardware volume are
+// independent knobs; both are exposed. Many USB DACs expose no playback control
+// at all, which is why every mixer field is an Option.
+
+use std::path::Path;
+use std::time::Duration;
+
+use crate::exec;
+
+const PREFERRED: [&str; 6] = [
+    "Master",
+    "PCM",
+    "Speaker",
+    "Headphone",
+    "Digital",
+    "Playback",
+];
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Card {
+    pub index: u32,
+    pub name: String,
+    pub usb: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct AudioStatus {
+    pub cards: Vec<Card>,
+    pub default_card: Option<u32>,
+    pub control: Option<String>,
+    pub level: Option<i64>,
+    pub muted: Option<bool>,
+}
+
+/// Every registered ALSA card under `root` (normally /proc/asound), flagged
+/// with whether it is a USB device.
+pub fn cards(root: &Path) -> Vec<Card> {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    for entry in entries.flatten() {
+        let dir = entry.file_name().to_string_lossy().into_owned();
+        let Some(index) = dir
+            .strip_prefix("card")
+            .and_then(|rest| rest.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        let name = std::fs::read_to_string(entry.path().join("id"))
+            .map(|v| v.trim().to_string())
+            .ok()
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| format!("card{index}"));
+        found.push(Card {
+            index,
+            name,
+            usb: entry.path().join("usbid").exists(),
+        });
+    }
+    found.sort_by_key(|card| card.index);
+    found
+}
+
+/// Card that ALSA "default" resolves to, as pinned by alsa-pick-output.sh.
+pub fn default_card(cards: &[Card], asound_conf: Option<&str>) -> Option<u32> {
+    if let Some(pinned) = asound_conf.and_then(pinned_card) {
+        return Some(pinned);
+    }
+    cards
+        .iter()
+        .find(|card| card.usb)
+        .or_else(|| cards.first())
+        .map(|card| card.index)
+}
+
+/// Extract N from the first `slave.pcm "hw:N"` line.
+pub fn pinned_card(conf: &str) -> Option<u32> {
+    for line in conf.lines() {
+        let line = line.trim();
+        if !line.starts_with("slave.pcm") {
+            continue;
+        }
+        let (_, value) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+        let value = value.trim().trim_matches('"');
+        if let Some(index) = value.strip_prefix("hw:") {
+            if let Some(index) = index.split(',').next().and_then(|v| v.trim().parse().ok()) {
+                return Some(index);
+            }
+        }
+    }
+    None
+}
+
+/// Names from `amixer scontrols` output.
+pub fn parse_scontrols(text: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        let Some(rest) = line.strip_prefix("Simple mixer control '") else {
+            continue;
+        };
+        if let Some((name, _)) = rest.split_once('\'') {
+            names.push(name.to_string());
+        }
+    }
+    names
+}
+
+pub fn pick_control(names: &[String]) -> Option<String> {
+    for wanted in PREFERRED {
+        if let Some(found) = names.iter().find(|name| name.as_str() == wanted) {
+            return Some(found.clone());
+        }
+    }
+    names.first().cloned()
+}
+
+/// Highest `[NN%]` in an `amixer sget` reply, plus whether it says `[off]`.
+pub fn parse_sget(text: &str) -> (Option<i64>, bool) {
+    let mut level: Option<i64> = None;
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'[' {
+            let mut j = i + 1;
+            while j < bytes.len() && bytes[j].is_ascii_digit() {
+                j += 1;
+            }
+            if j > i + 1 && bytes[j.min(bytes.len() - 1)..].starts_with(b"%]") {
+                if let Ok(value) = text[i + 1..j].parse::<i64>() {
+                    level = Some(level.map_or(value, |old| old.max(value)));
+                }
+            }
+        }
+        i += 1;
+    }
+    (level, text.contains("[off]"))
+}
+
+async fn controls(card: u32) -> Vec<String> {
+    let out = exec::run(
+        &["amixer", "-c", &card.to_string(), "scontrols"],
+        Duration::from_secs(3),
+    )
+    .await;
+    if !out.ok() {
+        return Vec::new();
+    }
+    parse_scontrols(&out.text)
+}
+
+async fn level(card: u32, control: &str) -> (Option<i64>, Option<bool>) {
+    let out = exec::run(
+        &["amixer", "-c", &card.to_string(), "sget", control],
+        Duration::from_secs(3),
+    )
+    .await;
+    if !out.ok() {
+        return (None, None);
+    }
+    let (level, muted) = parse_sget(&out.text);
+    (level, Some(muted))
+}
+
+pub async fn status_with(asound_root: &Path, asound_conf: &Path) -> AudioStatus {
+    let cards = cards(asound_root);
+    let conf = std::fs::read_to_string(asound_conf).ok();
+    let default = default_card(&cards, conf.as_deref());
+    let mut status = AudioStatus {
+        cards,
+        default_card: default,
+        ..Default::default()
+    };
+    let Some(card) = default else { return status };
+    let Some(control) = pick_control(&controls(card).await) else {
+        return status;
+    };
+    let (level, muted) = level(card, &control).await;
+    status.control = Some(control);
+    status.level = level;
+    status.muted = muted;
+    status
+}
+
+pub async fn status() -> AudioStatus {
+    status_with(Path::new("/proc/asound"), Path::new("/etc/asound.conf")).await
+}
+
+async fn sset(level: &str) -> Result<AudioStatus, String> {
+    let current = status().await;
+    let (Some(card), Some(control)) = (current.default_card, current.control.as_deref()) else {
+        return Err("no ALSA playback control on the active card".into());
+    };
+    let out = exec::run(
+        &["amixer", "-c", &card.to_string(), "sset", control, level],
+        Duration::from_secs(3),
+    )
+    .await;
+    if !out.ok() {
+        return Err(match out.text.trim() {
+            "" => "amixer failed".to_string(),
+            text => text.to_string(),
+        });
+    }
+    Ok(status().await)
+}
+
+/// Set the hardware mixer; returns the re-read state, not the request.
+pub async fn set_level(level: i64) -> Result<AudioStatus, String> {
+    sset(&format!("{}%", level.clamp(0, 100))).await
+}
+
+pub async fn set_muted(muted: bool) -> Result<AudioStatus, String> {
+    sset(if muted { "mute" } else { "unmute" }).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_pinned_card() {
+        assert_eq!(
+            pinned_card("pcm.!default {\n    type hw\n    slave.pcm \"hw:1\"\n}\n"),
+            Some(1)
+        );
+        assert_eq!(pinned_card("slave.pcm hw:2\n"), Some(2));
+        assert_eq!(pinned_card("pcm.!default { type hw }"), None);
+    }
+
+    #[test]
+    fn preferences_beat_inventory_order() {
+        let names = vec!["Mic".to_string(), "PCM".to_string(), "Master".to_string()];
+        assert_eq!(pick_control(&names).as_deref(), Some("Master"));
+        let names = vec!["Mic".to_string(), "Playback".to_string()];
+        assert_eq!(pick_control(&names).as_deref(), Some("Playback"));
+        let names = vec!["Mic".to_string()];
+        assert_eq!(pick_control(&names).as_deref(), Some("Mic"));
+        assert_eq!(pick_control(&[]), None);
+    }
+
+    #[test]
+    fn scontrols_names_only() {
+        let text = "Simple mixer control 'Master',0\nSimple mixer control 'Capture',1\nnoise\n";
+        assert_eq!(parse_scontrols(text), vec!["Master", "Capture"]);
+    }
+
+    #[test]
+    fn sget_takes_the_loudest_channel_and_sees_mute() {
+        let text = "Simple mixer control 'PCM',0\n  Front Left: Playback 47 [74%] [-9.00dB] [on]\n  Front Right: Playback 41 [64%] [-13.00dB] [on]\n";
+        assert_eq!(parse_sget(text), (Some(74), false));
+        let muted = "  Mono: Playback 0 [0%] [-60.00dB] [off]\n";
+        assert_eq!(parse_sget(muted), (Some(0), true));
+        assert_eq!(parse_sget("nothing"), (None, false));
+    }
+
+    #[test]
+    fn card_inventory_flags_usb() {
+        let root = std::env::temp_dir().join(format!("pidash-cards-{}", std::process::id()));
+        let usb = root.join("card1");
+        std::fs::create_dir_all(&usb).unwrap();
+        std::fs::write(usb.join("id"), "DAC\n").unwrap();
+        std::fs::write(usb.join("usbid"), "1234:5678\n").unwrap();
+        let onboard = root.join("card0");
+        std::fs::create_dir_all(&onboard).unwrap();
+        let found = cards(&root);
+        std::fs::remove_dir_all(&root).ok();
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].index, 0);
+        assert_eq!(found[0].name, "card0");
+        assert!(!found[0].usb);
+        assert_eq!(found[1].name, "DAC");
+        assert!(found[1].usb);
+    }
+
+    #[test]
+    fn default_card_prefers_pin_then_usb_then_first() {
+        let cards = vec![
+            Card {
+                index: 0,
+                name: "bcm2835".into(),
+                usb: false,
+            },
+            Card {
+                index: 1,
+                name: "DAC".into(),
+                usb: true,
+            },
+        ];
+        assert_eq!(default_card(&cards, None), Some(1));
+        assert_eq!(default_card(&cards, Some("slave.pcm \"hw:0\"")), Some(0));
+        assert_eq!(default_card(&cards[..1], None), Some(0));
+        assert_eq!(default_card(&[], None), None);
+    }
+}

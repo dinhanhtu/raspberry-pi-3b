@@ -1,0 +1,74 @@
+// GET /frag/audio — cards, the active control and the ALSA hardware level.
+//
+// This is the DAC knob; MPD's software volume lives in the now-playing panel.
+
+use topcoat::Result;
+use topcoat::context::Cx;
+use topcoat::router::route;
+use topcoat::view::{View, ViewExt, ViewHandle, component, view};
+
+use crate::host::audio;
+use crate::ui::{badge, empty, meter};
+
+/// GET /frag/audio — the polled endpoint. It renders only the panel, never
+/// the page shell around it.
+#[route(GET)]
+pub async fn panel_route(cx: &Cx) -> Result<ViewHandle> {
+    render(cx).await?.first().await
+}
+
+/// The panel body, shared by the polled endpoint and the page.
+pub async fn render(cx: &Cx) -> Result<impl View> {
+    let _ = cx;
+    let status = audio::status().await;
+    let default_name = status
+        .default_card
+        .and_then(|index| status.cards.iter().find(|card| card.index == index))
+        .map(|card| card.name.clone())
+        .unwrap_or_else(|| "none detected".to_string());
+    let level = status.level.unwrap_or(-1);
+    let muted = status.muted.unwrap_or(false);
+    let percent = level.clamp(0, 100) as f64;
+    let mute_target = if muted { "0" } else { "1" };
+    let mute_label = if muted { "Unmute" } else { "Mute" };
+    Ok(view! {
+        <section class="card" data-live="/frag/audio" data-interval="5000">
+            <div class="spread">
+                <h2>"Card output"</h2>
+                badge(label: &default_name, tone: "good")
+            </div>
+            <div class="row">
+                for card in &status.cards {
+                    badge(label: card.name.as_str(), tone: if card.usb { "good" } else { "" })
+                }
+            </div>
+            if status.control.is_none() {
+                empty(text: "No playback control on the active card — use the MPD volume above.")
+            } else {
+                <div style="margin-top:12px">
+                    meter(percent: percent, tone: if muted { "bad" } else { "" })
+                    <div class="times">
+                        <span class="mono">(if muted { "muted".to_string() } else { format!("{level}%") })</span>
+                        <span class="muted small">(status.control.clone().unwrap_or_default())</span>
+                    </div>
+                </div>
+                <form method="post" action="/act/audio/volume" class="row" style="margin-top:8px">
+                    <input type="range" name="level" min="0" max="100" value=(level.max(0)) />
+                    <button class="tiny">"Set"</button>
+                    <input type="hidden" name="next" value="/" />
+                </form>
+                <form method="post" action="/act/audio/mute" class="row">
+                    <input type="hidden" name="muted" value=(mute_target) />
+                    <input type="hidden" name="next" value="/" />
+                    <button class="tiny">(mute_label)</button>
+                </form>
+            }
+        </section>
+    })
+}
+
+/// The panel as a component, so a page can place it in its own `view!`.
+#[component]
+pub async fn panel(cx: &Cx) -> Result<impl View> {
+    render(cx).await
+}

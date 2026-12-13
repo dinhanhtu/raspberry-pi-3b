@@ -1,0 +1,24 @@
+[package]
+name = "pi-dash"
+version = "2.0.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Raspberry Pi 3B audio dashboard: server-rendered topcoat app over MPD, ALSA, minidlna, Bluetooth and WiFi"
+license = "PolyForm-Noncommercial-1.0.0"
+publish = false
+
+[dependencies]
+topcoat = { version = "=0.12.1", default-features = false, features = ["router", "view", "serve", "discover"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "time", "sync"] }
+serde = { version = "1", features = ["derive"] }
+# The minidlna index is a sqlite file and the card has no sqlite3 CLI; bundled
+# avoids a libsqlite3-dev cross build and a subprocess per poll.
+rusqlite = { version = "0.37", features = ["bundled"] }
+# statvfs for the disk tile; std has no equivalent.
+libc = "0.2"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = true

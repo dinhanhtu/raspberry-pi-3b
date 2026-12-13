@@ -1,0 +1,133 @@
+// Mutating MPD commands. Every one returns the refreshed player state so the
+// caller can redirect straight to a page that already has fresh numbers.
+
+use super::client::{PlayerState, clean_path, player};
+use super::{Conn, MpdError};
+use crate::config::Config;
+
+/// Transport verbs the UI is allowed to send; anything else is a bug on the
+/// page, not a command for MPD.
+pub const TRANSPORT: [&str; 5] = ["play", "pause", "stop", "next", "previous"];
+
+pub fn simple(cfg: &Config, command: &str) -> Result<PlayerState, MpdError> {
+    if !TRANSPORT.contains(&command) {
+        return Err(MpdError(format!("unknown transport command: {command:?}")));
+    }
+    let mut conn = super::client::connect(cfg)?;
+    conn.command(command, &[])?;
+    player(cfg)
+}
+
+pub fn set_volume(cfg: &Config, level: i64) -> Result<i64, MpdError> {
+    let level = level.clamp(0, 100);
+    let mut conn = super::client::connect(cfg)?;
+    conn.command("setvol", &[&level.to_string()])?;
+    Ok(level)
+}
+
+pub fn seek(cfg: &Config, seconds: f64) -> Result<(), MpdError> {
+    let seconds = if seconds.is_finite() {
+        seconds.max(0.0)
+    } else {
+        0.0
+    };
+    let mut conn = super::client::connect(cfg)?;
+    conn.command("seekcur", &[&format!("{seconds:.2}")])?;
+    Ok(())
+}
+
+pub fn play_pos(cfg: &Config, pos: i64) -> Result<(), MpdError> {
+    let mut conn = super::client::connect(cfg)?;
+    conn.command("play", &[&pos.max(0).to_string()])?;
+    Ok(())
+}
+
+/// Append one database file (or a whole directory) to the queue.
+pub fn add(cfg: &Config, path: &str, replace: bool) -> Result<(), MpdError> {
+    let clean = clean_path(path)?;
+    let target = if clean.is_empty() {
+        "/"
+    } else {
+        clean.as_str()
+    };
+    let mut conn = super::client::connect(cfg)?;
+    if replace {
+        conn.command("clear", &[])?;
+    }
+    conn.command("add", &[target])?;
+    Ok(())
+}
+
+/// "Queue whole library": replace the queue with the full database and start.
+pub fn load_library(cfg: &Config) -> Result<(), MpdError> {
+    let mut conn = super::client::connect(cfg)?;
+    conn.command("clear", &[])?;
+    conn.command("add", &["/"])?;
+    conn.command("play", &["0"])?;
+    Ok(())
+}
+
+/// Cover art for the current file. `None` means "no art", which is normal and
+/// not an error: most of this library predates embedded covers.
+pub fn albumart(cfg: &Config, file: &str) -> Result<Option<Vec<u8>>, MpdError> {
+    if file.trim().is_empty() {
+        return Ok(None);
+    }
+    let mut conn: Conn = super::client::connect(cfg)?;
+    match conn.albumart(file, 0) {
+        Ok(art) => Ok(art),
+        // MPD answers "no song on the playlist" / "no art" as ACKs; both are
+        // simply an empty tile on the page.
+        Err(_) => Ok(None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mpd::stub::StubMpd;
+
+    fn cfg_for(stub: &StubMpd) -> Config {
+        let (host, port) = stub.addr();
+        Config {
+            data_dir: "/mnt/data".into(),
+            music_dir: "/mnt/data/music".into(),
+            minidlna_db: "/nonexistent".into(),
+            mpd_host: host,
+            mpd_port: port,
+            host: "127.0.0.1".into(),
+            port: 0,
+        }
+    }
+
+    #[tokio::test]
+    async fn transport_rejects_unknown_verbs() {
+        let stub = StubMpd::start(vec![]);
+        let err = simple(&cfg_for(&stub), "rm -rf").unwrap_err();
+        assert!(err.0.contains("unknown transport"));
+    }
+
+    #[tokio::test]
+    async fn volume_is_clamped() {
+        let stub = StubMpd::start(vec![("setvol", b"OK\n".to_vec())]);
+        let level = set_volume(&cfg_for(&stub), 250).unwrap();
+        assert_eq!(level, 100);
+    }
+
+    #[tokio::test]
+    async fn add_replaces_only_when_asked() {
+        let stub = StubMpd::start(vec![("clear", b"OK\n".to_vec()), ("add", b"OK\n".to_vec())]);
+        add(&cfg_for(&stub), "Rock/", false).unwrap();
+        add(&cfg_for(&stub), "/Rock/", true).unwrap();
+    }
+
+    #[tokio::test]
+    async fn missing_art_is_not_an_error() {
+        let stub = StubMpd::start(vec![(
+            "albumart",
+            b"ACK [50@0] {albumart} No file exists\n".to_vec(),
+        )]);
+        assert!(albumart(&cfg_for(&stub), "x.flac").unwrap().is_none());
+        assert!(albumart(&cfg_for(&stub), "").unwrap().is_none());
+    }
+}

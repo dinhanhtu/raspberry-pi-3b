@@ -10,7 +10,8 @@ Flash the card, then run the box:
 | `scripts/agent-notify.sh` | Desktop notify helper (used by other agents too) |
 | `scripts/ape-to-flac.sh` | Convert APE albums to FLAC before they go on the card |
 | `scripts/sanitize-filenames.sh` | Strip filename characters Samba and minidlna choke on |
-| `dashboard/` | Web UI on `:8080` — status, library, MPD playback, volume, Bluetooth |
+| `deploy/` | The dashboard binary: static armv7 build, systemd unit, rollout script |
+| `src/`, `assets/` | Dashboard source - topcoat SSR server, embedded CSS and JS |
 
 ## Credentials (once)
 
@@ -62,15 +63,25 @@ sudo tailscale up          # authenticate
 
 ## Dashboard
 
-A freshly flashed card serves it on first boot. To push changes to a running Pi:
+One static armv7 binary on `:8080` - status, library, MPD playback, volume,
+Bluetooth. Every panel is rendered server-side (topcoat SSR) and the CSS and JS
+are compiled in, so the Pi needs no interpreter and no libraries. A freshly
+flashed card carries the binary on the data partition and serves it on first
+boot.
 
 ```bash
-./dashboard/deploy.sh                        # travis@raspberrypi.local
-python3 -m unittest discover -s dashboard/tests
+cargo run --release         # local: http://127.0.0.1:8080
+cargo test                  # parsers, MPD client, route table
+./deploy/deploy.sh          # cross-build, install and restart on the Pi
+./deploy/deploy.sh --build-only   # just the armv7 musl binary
 ```
 
-See `dashboard/README.md` for the API, the local-dev env vars, and the
-no-authentication caveat.
+Overrides (all optional): `PI_DATA_DIR`, `PI_MUSIC_DIR`, `MINIDLNA_DB`,
+`MPD_HOST`, `MPD_PORT`, `PI_DASH_HOST`, `PI_DASH_PORT`. The unit is
+`deploy/pi-dash.service`; it runs as root because the panels restart minidlna
+and drive `bluetoothctl` and `amixer`. There is no authentication - anyone on
+the LAN can drive the player and the Wi-Fi list, so keep it off untrusted
+networks. Design and scope: `specs/001-topcoat-ssr-port/`.
 
 ## Rebuild the DLNA playlist
 

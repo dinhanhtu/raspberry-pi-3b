@@ -4,6 +4,7 @@ dist/
 *.log
 __pycache__/
 *.pyc
+/target/
 secrets.env
 .secrets.env
 .ai-workspace
