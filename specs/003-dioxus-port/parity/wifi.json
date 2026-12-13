@@ -1,0 +1,102 @@
+{
+  "buttons": [
+    "Disconnect",
+    "Scan networks"
+  ],
+  "fields": [
+    {
+      "name": "next",
+      "tag": "input",
+      "type": "hidden"
+    },
+    {
+      "name": "scan",
+      "tag": "button",
+      "type": "submit"
+    }
+  ],
+  "forms": [
+    {
+      "action": "/act/wifi/disconnect",
+      "fields": [
+        "next"
+      ],
+      "method": "post"
+    },
+    {
+      "action": "/act/wifi/scan",
+      "fields": [
+        "next"
+      ],
+      "method": "post"
+    }
+  ],
+  "has_insecure_warning": false,
+  "headings": [
+    "Wi-Fi",
+    "Networks"
+  ],
+  "ids": [],
+  "link_hrefs": [
+    "/art?placeholder=1",
+    "/icon-192.png",
+    "/manifest.webmanifest",
+    "/style.css?v=235b72df"
+  ],
+  "live_fragments": {
+    "/frag/wifi?next=%2Fwifi": {
+      "buttons": [
+        "Disconnect",
+        "Scan networks"
+      ],
+      "fields": [
+        {
+          "name": "next",
+          "tag": "input",
+          "type": "hidden"
+        },
+        {
+          "name": "scan",
+          "tag": "button",
+          "type": "submit"
+        }
+      ],
+      "forms": [
+        {
+          "action": "/act/wifi/disconnect",
+          "fields": [
+            "next"
+          ],
+          "method": "post"
+        },
+        {
+          "action": "/act/wifi/scan",
+          "fields": [
+            "next"
+          ],
+          "method": "post"
+        }
+      ],
+      "headings": [
+        "Wi-Fi"
+      ],
+      "ids": [],
+      "status": 200
+    }
+  },
+  "manifest": true,
+  "nav_links": [
+    "/",
+    "/bluetooth",
+    "/browse",
+    "/library",
+    "/system",
+    "/wifi"
+  ],
+  "page": "/wifi",
+  "script_srcs": [
+    "/live.js?v=c942eeb6"
+  ],
+  "status": 200,
+  "title": "pi-dash"
+}

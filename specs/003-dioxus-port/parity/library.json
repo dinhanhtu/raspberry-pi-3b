@@ -1,0 +1,101 @@
+{
+  "buttons": [
+    "Rescan minidlna"
+  ],
+  "fields": [
+    {
+      "name": "next",
+      "tag": "input",
+      "type": "hidden"
+    }
+  ],
+  "forms": [
+    {
+      "action": "/act/library/rescan",
+      "fields": [
+        "next"
+      ],
+      "method": "post"
+    }
+  ],
+  "has_insecure_warning": false,
+  "headings": [
+    "Library",
+    "Folders"
+  ],
+  "ids": [],
+  "link_hrefs": [
+    "/art?placeholder=1",
+    "/icon-192.png",
+    "/manifest.webmanifest",
+    "/style.css?v=235b72df"
+  ],
+  "live_fragments": {
+    "/frag/library?next=%2Flibrary": {
+      "buttons": [
+        "Rescan minidlna"
+      ],
+      "fields": [
+        {
+          "name": "next",
+          "tag": "input",
+          "type": "hidden"
+        }
+      ],
+      "forms": [
+        {
+          "action": "/act/library/rescan",
+          "fields": [
+            "next"
+          ],
+          "method": "post"
+        }
+      ],
+      "headings": [
+        "Library",
+        "Folders"
+      ],
+      "ids": [],
+      "status": 200
+    }
+  },
+  "manifest": true,
+  "nav_links": [
+    "/",
+    "/bluetooth",
+    "/browse",
+    "/browse?path=Compilations",
+    "/browse?path=Dance",
+    "/browse?path=E.%5BPUB.VN%5D%20Tokyo%20Square",
+    "/browse?path=E.Audiophine",
+    "/browse?path=E.Bob%20Welch%20-%20The%20Best%20Of%5B1991%5D%5BFLAC%5D-%5BWH%5D",
+    "/browse?path=E.CD",
+    "/browse?path=E.DVD",
+    "/browse?path=E.Kenny%20Rogers%20%281997%29%20-%20Love%20Songs",
+    "/browse?path=E.The%20Very%20Best%20Of%20Kenny%20Rogers%20%26%20Dolly%20Parton%20%281993%29",
+    "/browse?path=E.modernlTaking",
+    "/browse?path=English",
+    "/browse?path=Flac24bit",
+    "/browse?path=IF%20Questions%20for%20the%20Game%20of%20Life.pdf",
+    "/browse?path=K.SecretGarden",
+    "/browse?path=KL",
+    "/browse?path=Kenny%20G%20-%20Greatest%20Hits%202009%20CD1%20ape",
+    "/browse?path=Kenny%20G%20-%20Greatest%20Hits%202009%20CD2%20ape",
+    "/browse?path=Kenny%20G%20-%20Heart%20And%20Soul%20%282010%29%20FLAC",
+    "/browse?path=KhongLoi",
+    "/browse?path=Lionel%20Richie%20-%20Truly%20%20The%20Love%20Songs",
+    "/browse?path=Rod%20Stewart%20%281996%29",
+    "/browse?path=Super%20Delux%20Sound%20I",
+    "/browse?path=Various",
+    "/browse?path=Various%20Artists%20-%20Best%20Audiophile%20Voices%20-%20Vol.7",
+    "/library",
+    "/system",
+    "/wifi"
+  ],
+  "page": "/library",
+  "script_srcs": [
+    "/live.js?v=c942eeb6"
+  ],
+  "status": 200,
+  "title": "pi-dash"
+}

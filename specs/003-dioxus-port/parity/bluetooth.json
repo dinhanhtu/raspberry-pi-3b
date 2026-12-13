@@ -1,0 +1,221 @@
+{
+  "buttons": [
+    "Power off",
+    "Scan",
+    "Set",
+    "Disconnect",
+    "Untrust",
+    "Remove",
+    "Connect",
+    "Pair",
+    "Untrust",
+    "Remove"
+  ],
+  "fields": [
+    {
+      "name": "action",
+      "tag": "button",
+      "type": "submit"
+    },
+    {
+      "name": "control",
+      "tag": "input",
+      "type": "hidden"
+    },
+    {
+      "name": "level",
+      "tag": "input",
+      "type": "range"
+    },
+    {
+      "name": "mac",
+      "tag": "input",
+      "type": "hidden"
+    },
+    {
+      "name": "next",
+      "tag": "input",
+      "type": "hidden"
+    },
+    {
+      "name": "on",
+      "tag": "input",
+      "type": "hidden"
+    },
+    {
+      "name": "seconds",
+      "tag": "select",
+      "type": "select"
+    }
+  ],
+  "forms": [
+    {
+      "action": "/act/bluetooth/power",
+      "fields": [
+        "on",
+        "next"
+      ],
+      "method": "post"
+    },
+    {
+      "action": "/act/bluetooth/scan",
+      "fields": [
+        "seconds",
+        "next"
+      ],
+      "method": "post"
+    },
+    {
+      "action": "/act/bluetooth/volume",
+      "fields": [
+        "control",
+        "next",
+        "level"
+      ],
+      "method": "post"
+    },
+    {
+      "action": "/act/bluetooth/action",
+      "fields": [
+        "mac",
+        "next"
+      ],
+      "method": "post"
+    },
+    {
+      "action": "/act/bluetooth/action",
+      "fields": [
+        "mac",
+        "next"
+      ],
+      "method": "post"
+    }
+  ],
+  "has_insecure_warning": false,
+  "headings": [
+    "Bluetooth"
+  ],
+  "ids": [],
+  "link_hrefs": [
+    "/art?placeholder=1",
+    "/icon-192.png",
+    "/manifest.webmanifest",
+    "/style.css?v=235b72df"
+  ],
+  "live_fragments": {
+    "/frag/bluetooth?next=%2Fbluetooth": {
+      "buttons": [
+        "Power off",
+        "Scan",
+        "Set",
+        "Disconnect",
+        "Untrust",
+        "Remove",
+        "Connect",
+        "Pair",
+        "Untrust",
+        "Remove"
+      ],
+      "fields": [
+        {
+          "name": "action",
+          "tag": "button",
+          "type": "submit"
+        },
+        {
+          "name": "control",
+          "tag": "input",
+          "type": "hidden"
+        },
+        {
+          "name": "level",
+          "tag": "input",
+          "type": "range"
+        },
+        {
+          "name": "mac",
+          "tag": "input",
+          "type": "hidden"
+        },
+        {
+          "name": "next",
+          "tag": "input",
+          "type": "hidden"
+        },
+        {
+          "name": "on",
+          "tag": "input",
+          "type": "hidden"
+        },
+        {
+          "name": "seconds",
+          "tag": "select",
+          "type": "select"
+        }
+      ],
+      "forms": [
+        {
+          "action": "/act/bluetooth/power",
+          "fields": [
+            "on",
+            "next"
+          ],
+          "method": "post"
+        },
+        {
+          "action": "/act/bluetooth/scan",
+          "fields": [
+            "seconds",
+            "next"
+          ],
+          "method": "post"
+        },
+        {
+          "action": "/act/bluetooth/volume",
+          "fields": [
+            "control",
+            "next",
+            "level"
+          ],
+          "method": "post"
+        },
+        {
+          "action": "/act/bluetooth/action",
+          "fields": [
+            "mac",
+            "next"
+          ],
+          "method": "post"
+        },
+        {
+          "action": "/act/bluetooth/action",
+          "fields": [
+            "mac",
+            "next"
+          ],
+          "method": "post"
+        }
+      ],
+      "headings": [
+        "Bluetooth"
+      ],
+      "ids": [],
+      "status": 200
+    }
+  },
+  "manifest": true,
+  "nav_links": [
+    "/",
+    "/bluetooth",
+    "/browse",
+    "/library",
+    "/system",
+    "/wifi"
+  ],
+  "page": "/bluetooth",
+  "script_srcs": [
+    "/live.js?v=c942eeb6"
+  ],
+  "status": 200,
+  "title": "pi-dash"
+}

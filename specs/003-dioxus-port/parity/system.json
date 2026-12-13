@@ -1,0 +1,407 @@
+{
+  "buttons": [
+    "Loopback",
+    "vc4hdmi",
+    "Set",
+    "Mute",
+    "Set level",
+    "Set delay",
+    "Off",
+    "Set delay",
+    "On",
+    "Set delay",
+    "On",
+    "On",
+    "On"
+  ],
+  "fields": [
+    {
+      "name": "card",
+      "tag": "input",
+      "type": "hidden"
+    },
+    {
+      "name": "delay_ms",
+      "tag": "input",
+      "type": "number"
+    },
+    {
+      "name": "enabled",
+      "tag": "input",
+      "type": "hidden"
+    },
+    {
+      "name": "label",
+      "tag": "input",
+      "type": "hidden"
+    },
+    {
+      "name": "level",
+      "tag": "input",
+      "type": "number"
+    },
+    {
+      "name": "muted",
+      "tag": "input",
+      "type": "hidden"
+    },
+    {
+      "name": "name",
+      "tag": "input",
+      "type": "hidden"
+    },
+    {
+      "name": "next",
+      "tag": "input",
+      "type": "hidden"
+    },
+    {
+      "name": "on",
+      "tag": "input",
+      "type": "hidden"
+    }
+  ],
+  "forms": [
+    {
+      "action": "/act/audio/card",
+      "fields": [
+        "card",
+        "next"
+      ],
+      "method": "post"
+    },
+    {
+      "action": "/act/audio/card",
+      "fields": [
+        "card",
+        "next"
+      ],
+      "method": "post"
+    },
+    {
+      "action": "/act/audio/volume",
+      "fields": [
+        "level",
+        "next"
+      ],
+      "method": "post"
+    },
+    {
+      "action": "/act/audio/mute",
+      "fields": [
+        "muted",
+        "next"
+      ],
+      "method": "post"
+    },
+    {
+      "action": "/act/audio/level",
+      "fields": [
+        "level",
+        "next"
+      ],
+      "method": "post"
+    },
+    {
+      "action": "/act/audio/delay",
+      "fields": [
+        "delay_ms",
+        "next"
+      ],
+      "method": "post"
+    },
+    {
+      "action": "/act/audio/sink",
+      "fields": [
+        "label",
+        "enabled",
+        "next"
+      ],
+      "method": "post"
+    },
+    {
+      "action": "/act/audio/sink",
+      "fields": [
+        "delay_ms",
+        "label",
+        "next"
+      ],
+      "method": "post"
+    },
+    {
+      "action": "/act/audio/sink",
+      "fields": [
+        "label",
+        "enabled",
+        "next"
+      ],
+      "method": "post"
+    },
+    {
+      "action": "/act/audio/sink",
+      "fields": [
+        "delay_ms",
+        "label",
+        "next"
+      ],
+      "method": "post"
+    },
+    {
+      "action": "/act/audio/output",
+      "fields": [
+        "name",
+        "on",
+        "next"
+      ],
+      "method": "post"
+    },
+    {
+      "action": "/act/audio/output",
+      "fields": [
+        "name",
+        "on",
+        "next"
+      ],
+      "method": "post"
+    },
+    {
+      "action": "/act/audio/output",
+      "fields": [
+        "name",
+        "on",
+        "next"
+      ],
+      "method": "post"
+    }
+  ],
+  "has_insecure_warning": false,
+  "headings": [
+    "System",
+    "Card output"
+  ],
+  "ids": [],
+  "link_hrefs": [
+    "/art?placeholder=1",
+    "/icon-192.png",
+    "/manifest.webmanifest",
+    "/style.css?v=235b72df"
+  ],
+  "live_fragments": {
+    "/frag/audio/frames": {
+      "buttons": [],
+      "fields": [],
+      "forms": [],
+      "headings": [],
+      "ids": [],
+      "status": 200
+    },
+    "/frag/audio?next=%2Fsystem": {
+      "buttons": [
+        "Loopback",
+        "vc4hdmi",
+        "Set",
+        "Mute",
+        "Set level",
+        "Set delay",
+        "Off",
+        "Set delay",
+        "On",
+        "Set delay",
+        "On",
+        "On",
+        "On"
+      ],
+      "fields": [
+        {
+          "name": "card",
+          "tag": "input",
+          "type": "hidden"
+        },
+        {
+          "name": "delay_ms",
+          "tag": "input",
+          "type": "number"
+        },
+        {
+          "name": "enabled",
+          "tag": "input",
+          "type": "hidden"
+        },
+        {
+          "name": "label",
+          "tag": "input",
+          "type": "hidden"
+        },
+        {
+          "name": "level",
+          "tag": "input",
+          "type": "number"
+        },
+        {
+          "name": "muted",
+          "tag": "input",
+          "type": "hidden"
+        },
+        {
+          "name": "name",
+          "tag": "input",
+          "type": "hidden"
+        },
+        {
+          "name": "next",
+          "tag": "input",
+          "type": "hidden"
+        },
+        {
+          "name": "on",
+          "tag": "input",
+          "type": "hidden"
+        }
+      ],
+      "forms": [
+        {
+          "action": "/act/audio/card",
+          "fields": [
+            "card",
+            "next"
+          ],
+          "method": "post"
+        },
+        {
+          "action": "/act/audio/card",
+          "fields": [
+            "card",
+            "next"
+          ],
+          "method": "post"
+        },
+        {
+          "action": "/act/audio/volume",
+          "fields": [
+            "level",
+            "next"
+          ],
+          "method": "post"
+        },
+        {
+          "action": "/act/audio/mute",
+          "fields": [
+            "muted",
+            "next"
+          ],
+          "method": "post"
+        },
+        {
+          "action": "/act/audio/level",
+          "fields": [
+            "level",
+            "next"
+          ],
+          "method": "post"
+        },
+        {
+          "action": "/act/audio/delay",
+          "fields": [
+            "delay_ms",
+            "next"
+          ],
+          "method": "post"
+        },
+        {
+          "action": "/act/audio/sink",
+          "fields": [
+            "label",
+            "enabled",
+            "next"
+          ],
+          "method": "post"
+        },
+        {
+          "action": "/act/audio/sink",
+          "fields": [
+            "delay_ms",
+            "label",
+            "next"
+          ],
+          "method": "post"
+        },
+        {
+          "action": "/act/audio/sink",
+          "fields": [
+            "label",
+            "enabled",
+            "next"
+          ],
+          "method": "post"
+        },
+        {
+          "action": "/act/audio/sink",
+          "fields": [
+            "delay_ms",
+            "label",
+            "next"
+          ],
+          "method": "post"
+        },
+        {
+          "action": "/act/audio/output",
+          "fields": [
+            "name",
+            "on",
+            "next"
+          ],
+          "method": "post"
+        },
+        {
+          "action": "/act/audio/output",
+          "fields": [
+            "name",
+            "on",
+            "next"
+          ],
+          "method": "post"
+        },
+        {
+          "action": "/act/audio/output",
+          "fields": [
+            "name",
+            "on",
+            "next"
+          ],
+          "method": "post"
+        }
+      ],
+      "headings": [
+        "Card output"
+      ],
+      "ids": [],
+      "status": 200
+    },
+    "/frag/system?next=%2Fsystem": {
+      "buttons": [],
+      "fields": [],
+      "forms": [],
+      "headings": [
+        "System"
+      ],
+      "ids": [],
+      "status": 200
+    }
+  },
+  "manifest": true,
+  "nav_links": [
+    "/",
+    "/bluetooth",
+    "/browse",
+    "/calibrate",
+    "/library",
+    "/system",
+    "/wifi"
+  ],
+  "page": "/system",
+  "script_srcs": [
+    "/live.js?v=c942eeb6"
+  ],
+  "status": 200,
+  "title": "pi-dash"
+}

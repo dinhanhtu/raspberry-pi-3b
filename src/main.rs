@@ -3,13 +3,27 @@
 // One process serves six pages plus the fragments the page polls. No JSON API,
 // no client build step: the browser gets HTML and one small script.
 
+// The two front-ends are features, not files: the topcoat app is what the Pi
+// serves until the port lands, and the host layer under `host` is shared by
+// both, so it follows either feature and is absent from the wasm client.
+#[cfg(feature = "topcoat")]
 mod app;
+#[cfg(feature = "dioxus")]
+mod dx;
+#[cfg(any(feature = "topcoat", feature = "server"))]
 mod config;
+#[cfg(any(feature = "topcoat", feature = "server"))]
 mod exec;
+#[cfg(any(feature = "topcoat", feature = "server"))]
+mod hash;
+#[cfg(any(feature = "topcoat", feature = "server"))]
 mod host;
+#[cfg(any(feature = "topcoat", feature = "server"))]
 mod mpd;
+#[cfg(feature = "topcoat")]
 mod ui;
 
+#[cfg(feature = "topcoat")]
 fn main() {
     let cfg = config::Config::from_env();
     // A USB DAC that was the card output can be gone at boot (unplugged, or a
@@ -82,4 +96,11 @@ fn main() {
         }
         topcoat::start(app::router(cfg)).await.expect("server");
     });
+}
+
+/// The port's entry point: one binary, two targets. `web` hydrates the embedded
+/// bundle in the browser, `server` serves it from the Pi.
+#[cfg(all(feature = "dioxus", not(feature = "topcoat")))]
+fn main() {
+    dx::main();
 }

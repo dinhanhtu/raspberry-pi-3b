@@ -1,0 +1,103 @@
+// The Dioxus client bundle, embedded in the Pi's binary.
+//
+// `build.rs` writes the table; this module is how a page names it and how a
+// request finds it. The whole bundle sits under one stamp from its bytes, so
+// the URLs a page emits cannot be answered with an earlier deploy's copy by a
+// browser, a proxy or a service worker.
+//
+// Paths inside the bundle keep the shape wasm-bindgen wrote, because the glue
+// imports its snippets relative to itself:
+//
+//   /dx/<stamp>/pi-dash.js            the module a page loads
+//   /dx/<stamp>/pi-dash_bg.wasm       what that module instantiates
+//   /dx/<stamp>/snippets/<ns>/<f>.js  modules the glue imports
+
+use super::table::{FILES, STAMP};
+
+/// The directory every embedded file answers under.
+pub fn prefix() -> String {
+    format!("/dx/{STAMP}/")
+}
+
+/// The URL of one embedded file, if the bundle has it.
+pub fn url(name: &str) -> Option<String> {
+    FILES
+        .iter()
+        .any(|(known, _)| *known == name)
+        .then(|| format!("{}{name}", prefix()))
+}
+
+/// A file's bytes and the type to answer with.
+pub fn get(name: &str) -> Option<(&'static [u8], &'static str)> {
+    FILES
+        .iter()
+        .find(|(known, _)| *known == name)
+        .map(|(_, body)| (*body, content_type(name)))
+}
+
+/// What the browser is told each file is. A wasm module served as octet-stream
+/// still instantiates through `fetch`, but the streaming path needs the type.
+pub fn content_type(name: &str) -> &'static str {
+    match name.rsplit('.').next() {
+        Some("js") | Some("mjs") => "text/javascript; charset=utf-8",
+        Some("wasm") => "application/wasm",
+        Some("css") => "text/css; charset=utf-8",
+        Some("json") => "application/json",
+        Some("map") => "application/json",
+        _ => "application/octet-stream",
+    }
+}
+
+/// The `<script>` a page carries to start the client. The bundle is a module
+/// that wants to know where its bytes are: naming them here keeps the loader
+/// inside the same stamp as the module.
+pub fn script() -> String {
+    let js = url("pi-dash.js").expect(
+        "the client bundle is not in this build: run scripts/build-wasm.sh, or build with `--features server`",
+    );
+    let wasm = url("pi-dash_bg.wasm").expect("the client bundle has no wasm module");
+    format!(
+        "<script type=\"module\">import init from \"{js}\";init(\"{wasm}\").catch(\
+         (error) => document.body.setAttribute(\"data-client-error\", String(error)));</script>"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_embedded_file_is_reachable_under_the_stamp() {
+        for (name, body) in FILES {
+            let url = url(name).unwrap_or_else(|| panic!("{name} has no url"));
+            assert!(url.starts_with(&prefix()), "{url} is outside the stamp");
+            let (served, _) = get(name).expect("served");
+            assert_eq!(served.len(), body.len());
+        }
+    }
+
+    #[test]
+    fn a_path_outside_the_table_is_not_served() {
+        assert!(get("../../etc/passwd").is_none());
+        assert!(get("pi-dash.js.bak").is_none());
+        assert!(url("nothing-here").is_none());
+    }
+
+    #[test]
+    fn the_browser_is_told_what_each_file_is() {
+        assert_eq!(content_type("pi-dash.js"), "text/javascript; charset=utf-8");
+        assert_eq!(content_type("pi-dash_bg.wasm"), "application/wasm");
+        assert_eq!(content_type("snippets/x/inline0.js"), "text/javascript; charset=utf-8");
+        assert_eq!(content_type("mystery"), "application/octet-stream");
+    }
+
+    #[test]
+    fn the_stamp_is_in_every_url() {
+        if FILES.is_empty() {
+            return;
+        }
+        let script = script();
+        assert!(script.contains(&format!("/dx/{STAMP}/pi-dash.js")), "{script}");
+        assert!(script.contains(&format!("/dx/{STAMP}/pi-dash_bg.wasm")), "{script}");
+    }
+}

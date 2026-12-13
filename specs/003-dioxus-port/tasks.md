@@ -27,6 +27,24 @@ bulk of the port and is split per page group. Every task names the files it touc
   that path and adds the wasm artefact in front of it.
 - The two reported defects (a poll reverting a held control, a page reload on `Set`) are reproduced
   by the existing build; the fix is structural, not a patch.
+- **Path deviation (recorded in INFRA-001)**: the port cannot live in `src/app/` while the topcoat
+  app owns `src/app.rs`, so the Dioxus half is `src/dx/` for the overlap. INFRA-005 renames it to
+  `src/app/` as it deletes the old front-end; every later task's `src/app/<file>` means
+  `src/dx/<file>` until then.
+- **Measured (INFRA-001)**: `dioxus = "=0.7.10"` resolves with `axum 0.8.9` and `wasm-bindgen
+  0.2.130`. Both halves compile: `--no-default-features --features server` (host) and `--target
+  wasm32-unknown-unknown --features web`. The host layer's deps moved behind a `host` feature so a
+  wasm build no longer pulls `rusqlite`/`libc`/`tokio`.
+- **Measured (INFRA-002)**: release client is 1.6 MB on disk (wasm 1 483 554 bytes, 399 792 gzipped)
+  against the 3 MB budget; `wasm-bindgen` is `0.2.130` from nixpkgs, the same version the crate
+  resolves to, and `scripts/build-wasm.sh` refuses a CLI of another version. `strip = true` takes
+  the `target_features` section with it, so the client build turns it off (the Pi binary keeps it).
+  The deploy script gains the wasm step in INFRA-005, not before: until then the default build has
+  the `server` feature off and embeds nothing, so building a bundle for it would be waste.
+- **Measured (INFRA-003)**: 7 page fixtures plus their `data-live` fragments under `parity/`, and
+  `parity/actions.json` names all 27 `POST /act/*` paths plus the one `GET`; 20 of the 27 appear in
+  the captured HTML, the rest (5 `calibrate`, `player/play`, `wifi/connect`) are emitted into a form
+  at request time. The plan's "31 routes" was an estimate: 27 is what the source registers.
 
 ## Reuse Table
 
@@ -49,9 +67,9 @@ bulk of the port and is split per page group. Every task names the files it touc
 **Purpose**: declare the two targets, teach the build to embed the client bundle, and record what
 "parity" means before anything moves.
 
-- [ ] RPI-DIOX-INFRA-001 [US5] Add the `dioxus`/`web`/`server` features and deps to `Cargo.toml`, keeping `topcoat` default until the port lands; pin `dioxus = "=0.7.10"` and take `axum` from the resolved lock (~10m, ~12k tok, human ~1h)
-- [ ] RPI-DIOX-INFRA-002 [P] [US5] Build glue for the client bundle: `scripts/build-wasm.sh` (`cargo build --target wasm32-unknown-unknown --features web` + `wasm-bindgen --target web`), `build.rs` that embeds `target/wasm-bindgen/` bytes and substitutes empty placeholders for a host-only build, and `src/app/assets.rs` hashing each embedded asset into `?v=<sha8>` (~20m, ~18k tok, human ~2.5h)
-- [ ] RPI-DIOX-INFRA-003 [P] [US2] Capture parity fixtures from the current topcoat build into `specs/003-dioxus-port/parity/<page>.json`: form action paths, field names, headings, labels, `data-*`-free assertions, one file per page (~10m, ~8k tok, human ~1h)
+- [x] RPI-DIOX-INFRA-001 [US5] Add the `dioxus`/`web`/`server` features and deps to `Cargo.toml`, keeping `topcoat` default until the port lands; pin `dioxus = "=0.7.10"` and take `axum` from the resolved lock (~10m, ~12k tok, human ~1h)
+- [x] RPI-DIOX-INFRA-002 [P] [US5] Build glue for the client bundle: `scripts/build-wasm.sh` (`cargo build --target wasm32-unknown-unknown --features web` + `wasm-bindgen --target web`), `build.rs` that embeds `target/wasm-bindgen/` bytes and substitutes empty placeholders for a host-only build, and `src/app/assets.rs` hashing each embedded asset into `?v=<sha8>` (~20m, ~18k tok, human ~2.5h)
+- [x] RPI-DIOX-INFRA-003 [P] [US2] Capture parity fixtures from the current topcoat build into `specs/003-dioxus-port/parity/<page>.json`: form action paths, field names, headings, labels, `data-*`-free assertions, one file per page (~10m, ~8k tok, human ~1h)
 
 **Phase estimate**: ~3 tasks, ~13m AI time, ~38k tokens, human ~4.5h
 

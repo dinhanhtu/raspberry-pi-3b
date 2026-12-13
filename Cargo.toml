@@ -7,15 +7,34 @@ description = "Raspberry Pi 3B audio dashboard: server-rendered topcoat app over
 license = "PolyForm-Noncommercial-1.0.0"
 publish = false
 
+[features]
+# The shipped front-end. `dioxus` takes over in INFRA-005; until then the
+# default build (and the deploy) stays on topcoat so a half-ported panel is
+# never what the Pi serves.
+default = ["topcoat"]
+# The host layer (MPD, ALSA, Bluetooth, WiFi, minidlna, subprocesses) is shared
+# by both front-ends, so its deps follow either one and are absent from the
+# wasm build.
+topcoat = ["dep:topcoat", "host"]
+# The port. The client half is built for wasm32 with `web`, the server half for
+# the Pi with `server`; both link the same `#[server]` functions and components.
+dioxus = ["dep:dioxus"]
+web = ["dioxus", "dioxus/web"]
+server = ["dioxus", "dioxus/server", "host"]
+# What the Pi-side binary needs whatever draws the pages. rusqlite and libc are
+# host-only: a wasm client has no filesystem index and no statvfs.
+host = ["dep:tokio", "dep:rusqlite", "dep:libc"]
+
 [dependencies]
-topcoat = { version = "=0.12.1", default-features = false, features = ["router", "view", "serve", "discover"] }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "time", "sync"] }
+topcoat = { version = "=0.12.1", optional = true, default-features = false, features = ["router", "view", "serve", "discover"] }
+dioxus = { version = "=0.7.10", optional = true, default-features = false, features = ["lib", "launch", "fullstack", "router"] }
+tokio = { version = "1", optional = true, features = ["rt-multi-thread", "macros", "process", "time", "sync"] }
 serde = { version = "1", features = ["derive"] }
 # The minidlna index is a sqlite file and the card has no sqlite3 CLI; bundled
 # avoids a libsqlite3-dev cross build and a subprocess per poll.
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.37", optional = true, features = ["bundled"] }
 # statvfs for the disk tile; std has no equivalent.
-libc = "0.2"
+libc = { version = "0.2", optional = true }
 
 [profile.release]
 opt-level = "s"

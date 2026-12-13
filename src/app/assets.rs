@@ -12,17 +12,7 @@ pub fn url(path: &str, body: &str) -> String {
     format!("{path}?v={}", version(body))
 }
 
-/// Eight hex digits of FNV-1a over the bytes: enough to notice an edit, cheap
-/// enough to run on every render.
-pub fn version(body: &str) -> String {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in body.as_bytes() {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x0100_0000_01b3);
-    }
-    let hex = format!("{hash:016x}");
-    hex[8..].to_string()
-}
+pub use crate::hash::version;
 
 #[cfg(test)]
 mod tests {
@@ -38,10 +28,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_version_is_short_and_hex() {
-        let version = version("const RATE = 4000;");
-        assert_eq!(version.len(), 8);
-        assert!(version.chars().all(|c| c.is_ascii_hexdigit()));
-    }
 }
