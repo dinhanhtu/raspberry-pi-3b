@@ -200,6 +200,7 @@ input[type="text"], input[type="password"], input[type="number"], select {
 }
 
 input[type="range"] { width: 100%; accent-color: var(--accent); }
+input[type="number"].num { width: 5.5em; flex: 0 0 auto; text-align: right; }
 input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--accent); }
 label { color: var(--muted); font-size: 13px; display: inline-flex; align-items: center; gap: 7px; }
 
