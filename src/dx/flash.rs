@@ -10,7 +10,7 @@ use dioxus::prelude::*;
 
 use crate::dx::nudge::Nudge;
 use crate::dx::post::Outcome;
-use crate::format::{self, Flash};
+use crate::format::Flash;
 
 #[derive(Clone, Copy)]
 pub struct FlashSlot(Signal<Option<Flash>>);

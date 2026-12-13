@@ -2581,11 +2581,14 @@ dependencies = [
  "dioxus",
  "gloo-net",
  "gloo-timers",
+ "http-body-util",
  "libc",
  "rusqlite",
  "serde",
+ "serde_json",
  "tokio",
  "topcoat",
+ "tower",
 ]
 
 [[package]]

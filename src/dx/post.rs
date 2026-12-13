@@ -22,7 +22,9 @@ pub struct Outcome {
 
 impl Outcome {
     /// The URL a followed redirect landed on, read the way the page it names
-    /// reads its own query string.
+    /// reads its own query string. Only a browser follows the redirect, so the
+    /// Pi's build does not carry it.
+    #[cfg(any(feature = "web", test))]
     pub fn landed(url: &str) -> Outcome {
         let query = url.split_once('?').map_or("", |(_, query)| query);
         let query = query.split('#').next().unwrap_or("");

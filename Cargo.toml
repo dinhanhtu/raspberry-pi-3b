@@ -51,3 +51,13 @@ opt-level = "s"
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# The parity tests drive the real router with an in-process request instead of a
+# socket: the page, the action answers and the gate are the ones a browser gets.
+# Target-scoped so the wasm test build never compiles an HTTP client stack.
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+# The fixtures are JSON and are read, not restated: a heading list here that the
+# fixture does not owe the page is the test failing on itself.
+serde_json = "1"

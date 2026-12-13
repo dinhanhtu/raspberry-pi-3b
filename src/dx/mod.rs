@@ -35,6 +35,9 @@ pub mod bundle;
 mod entry;
 #[cfg(feature = "server")]
 pub mod media;
+/// The parity gate: the router asked what a browser asks, in process.
+#[cfg(all(test, feature = "server"))]
+mod parity;
 #[cfg(feature = "server")]
 mod plumbing;
 #[cfg(feature = "server")]

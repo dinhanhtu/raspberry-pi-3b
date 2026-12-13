@@ -1,0 +1,490 @@
+// The parity gate for the port, driven in process: the router the Pi serves,
+// asked the questions a browser asks, with no socket, no browser and no Pi.
+//
+// What it checks is what the fixtures under `specs/003-dioxus-port/parity/`
+// recorded from the topcoat build: the page each path is, the headings that page
+// owes, the action paths and the answer an action gives. The fixtures are read,
+// never restated, so a test can only claim a heading the fixture already says
+// that page has.
+//
+// Every action path is checked as a route (registered, post-only). The answer
+// itself is driven only for the routes whose rule refuses an empty body before
+// the host layer is reached: a route that acts on a missing field - a mute that
+// defaults to unmuted, a rescan, a capture - would otherwise do it on the
+// machine running `cargo test`.
+
+use std::collections::BTreeSet;
+use std::sync::Once;
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
+use dioxus::server::{DioxusRouterExt, ServeConfig};
+use http_body_util::BodyExt;
+use tower::ServiceExt;
+
+use crate::config::Config;
+use crate::dx::{App, assets, bundle, plumbing};
+
+/// One fixture, read at the path a developer's checkout has it.
+fn fixture(name: &str) -> serde_json::Value {
+    let path = format!(
+        "{}/specs/003-dioxus-port/parity/{name}.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|err| panic!("{path}: {err}"));
+    serde_json::from_str(&text).unwrap_or_else(|err| panic!("{path}: {err}"))
+}
+
+fn strings(value: &serde_json::Value, key: &str) -> Vec<String> {
+    value[key]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The Pi as the LAN sees it: nothing published, so nothing asks for
+/// credentials.
+fn lan() -> Config {
+    Config {
+        auth: None,
+        public_host: None,
+        ..Config::from_env()
+    }
+}
+
+/// The Pi as the tunnel sees it: one hostname, one password.
+fn published() -> Config {
+    Config {
+        auth: Some("travis:secret".to_string()),
+        public_host: Some("pi.example.sg".to_string()),
+        ..Config::from_env()
+    }
+}
+
+/// The router `entry::serve` serves, minus the listener. The document dioxus
+/// wraps the tree in is embedded, so it is written out once and pointed at -
+/// the same step the binary does before its runtime exists.
+fn app(cfg: &Config) -> Router {
+    static INDEX: Once = Once::new();
+    INDEX.call_once(|| {
+        let public = assets::install_index();
+        unsafe {
+            std::env::set_var("DIOXUS_PUBLIC_PATH", public);
+        }
+    });
+    let app = plumbing::routes().serve_dioxus_application(ServeConfig::new(), App);
+    plumbing::guard(app, cfg)
+}
+
+/// What one request came back with.
+struct Answer {
+    status: StatusCode,
+    content_type: String,
+    location: Option<String>,
+    body: String,
+}
+
+impl Answer {
+    /// A body that is a document, not an action's answer.
+    fn is_a_page(&self) -> bool {
+        let head = self.body.get(..64).unwrap_or(&self.body).to_lowercase();
+        head.contains("<!doctype") || head.contains("<html")
+    }
+}
+
+async fn send(request: Request<Body>) -> Answer {
+    let app = app(&lan());
+    let response = app.oneshot(request).await.expect("the router answered");
+    let status = response.status();
+    let head = |name: header::HeaderName| {
+        response
+            .headers()
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("")
+            .to_string()
+    };
+    let content_type = head(header::CONTENT_TYPE);
+    let location = response
+        .headers()
+        .get(header::LOCATION)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_string);
+    let body = response
+        .into_body()
+        .collect()
+        .await
+        .expect("the body")
+        .to_bytes();
+    Answer {
+        status,
+        content_type,
+        location,
+        body: String::from_utf8_lossy(&body).to_string(),
+    }
+}
+
+async fn get(path: &str) -> Answer {
+    send(
+        Request::builder()
+            .uri(path)
+            .body(Body::empty())
+            .expect("request"),
+    )
+    .await
+}
+
+async fn post(path: &str, body: &str, content_type: &str) -> Answer {
+    send(
+        Request::builder()
+            .method("POST")
+            .uri(path)
+            .header(header::CONTENT_TYPE, content_type)
+            .body(Body::from(body.to_string()))
+            .expect("request"),
+    )
+    .await
+}
+
+/// A request the gate sees, on the host it names.
+async fn gated(cfg: &Config, path: &str, host: &str, auth: Option<&str>) -> Answer {
+    let app = app(cfg);
+    let mut request = Request::builder().uri(path).header(header::HOST, host);
+    if let Some(auth) = auth {
+        request = request.header(header::AUTHORIZATION, auth);
+    }
+    let request = request.body(Body::empty()).expect("request");
+    let response = app.oneshot(request).await.expect("the router answered");
+    let status = response.status();
+    let www_authenticate = response
+        .headers()
+        .get(header::WWW_AUTHENTICATE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let body = response
+        .into_body()
+        .collect()
+        .await
+        .expect("the body")
+        .to_bytes();
+    Answer {
+        status,
+        content_type: www_authenticate,
+        location: None,
+        body: String::from_utf8_lossy(&body).to_string(),
+    }
+}
+
+const FORM: &str = "application/x-www-form-urlencoded";
+const JSON: &str = "application/json";
+
+/// The headings each page answers today: one entry per panel that has landed on
+/// that page. Every heading named here must be one the fixture says the page
+/// owes, and must be in the page a reader gets - so a panel that silently
+/// disappears from a page fails here, and a page cannot claim a heading the
+/// topcoat build never had.
+const HAS: [(&str, &[&str]); 7] = [
+    ("/", &["Now playing", "Queue", "Queue from the library"]),
+    ("/system", &["System"]),
+    ("/library", &["Library"]),
+    ("/browse", &["Browse"]),
+    ("/bluetooth", &["Bluetooth"]),
+    ("/wifi", &["Wi-Fi"]),
+    ("/calibrate", &["Align the delays"]),
+];
+
+/// The action routes whose body is data the page draws rather than a place to
+/// go, and the two that were added after the fixture was captured.
+const JSON_ANSWERS: [&str; 7] = [
+    "/act/calibrate/apply",
+    "/act/calibrate/begin",
+    "/act/calibrate/chirps/start",
+    "/act/calibrate/chirps/stop",
+    "/act/calibrate/measure",
+    "/act/calibrate/play",
+    "/act/calibrate/solo",
+];
+
+/// The routes whose rule refuses a body with nothing in it, so posting one is
+/// an answer and no action: every field they read is required.
+const REFUSES_EMPTY: [&str; 13] = [
+    "/act/audio/card",
+    "/act/audio/delay",
+    "/act/audio/level",
+    "/act/audio/output",
+    "/act/audio/sink",
+    "/act/audio/volume",
+    "/act/bluetooth/action",
+    "/act/bluetooth/volume",
+    "/act/player/add",
+    "/act/player/command",
+    "/act/player/play",
+    "/act/player/seek",
+    "/act/player/volume",
+];
+
+/// The text of every `h1` and `h2` on a rendered page, comments removed.
+///
+/// A page's own title has to be a heading on the page: the nav says every
+/// page's name on every page, so searching the body for the word would pass a
+/// page that never rendered its own title.
+fn headings(body: &str) -> Vec<String> {
+    let mut rest = body.to_string();
+    while let Some(start) = rest.find("<!--") {
+        let Some(end) = rest[start..].find("-->") else {
+            break;
+        };
+        rest.replace_range(start..start + end + 3, "");
+    }
+    let mut found = Vec::new();
+    for (open, close) in [("<h1", "</h1>"), ("<h2", "</h2>")] {
+        let mut from = 0;
+        while let Some(at) = rest[from..].find(open) {
+            let at = from + at;
+            let Some(head) = rest[at..].find('>') else {
+                break;
+            };
+            let text_start = at + head + 1;
+            let Some(end) = rest[text_start..].find(close) else {
+                break;
+            };
+            let text: String = rest[text_start..text_start + end]
+                .split('<')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            found.push(text);
+            from = text_start + end;
+        }
+    }
+    found
+}
+
+/// The path a fixture was captured from.
+fn page_of(name: &str) -> (String, Vec<String>) {
+    let value = fixture(name);
+    let page = value["page"].as_str().expect("the page").to_string();
+    (page, strings(&value, "headings"))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_page_answers_its_own_headings() {
+    for (page, wanted) in HAS {
+        let name = match page {
+            "/" => "root",
+            other => &other[1..],
+        };
+        let (recorded, owes) = page_of(name);
+        assert_eq!(recorded, page, "{name}.json records a different path");
+        for heading in wanted {
+            assert!(
+                owes.iter().any(|owed| owed == heading),
+                "{page} claims '{heading}', which the fixture does not owe it: {owes:?}"
+            );
+        }
+        let answer = get(page).await;
+        assert_eq!(answer.status, StatusCode::OK, "{page} did not render");
+        assert!(
+            answer.content_type.contains("text/html"),
+            "{page} answered {}",
+            answer.content_type
+        );
+        assert!(answer.is_a_page(), "{page} is not a document");
+        let found = headings(&answer.body);
+        for heading in wanted {
+            assert!(
+                found.iter().any(|one| one == heading),
+                "{page} heads with {found:?}, not '{heading}'"
+            );
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_route_the_fixture_recorded_is_a_post_that_answers_in_front_of_the_page() {
+    let actions = fixture("actions");
+    let mut paths: BTreeSet<String> = actions["post"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item["path"].as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    for extra in JSON_ANSWERS {
+        paths.insert(extra.to_string());
+    }
+    assert!(
+        paths.len() >= 27,
+        "the fixture listed {} action paths",
+        paths.len()
+    );
+
+    for path in &paths {
+        // Registered, and only as a post: a GET is the framework's 405, not a
+        // page that happens to answer 200.
+        let read = get(path).await;
+        if path.ends_with(".wav") {
+            assert_eq!(read.status, StatusCode::OK, "GET {path}");
+            continue;
+        }
+        assert_eq!(
+            read.status,
+            StatusCode::METHOD_NOT_ALLOWED,
+            "GET {path} is not a route"
+        );
+
+        if !REFUSES_EMPTY.contains(&path.as_str()) {
+            continue;
+        }
+
+        // Nothing is valid in an empty body, so the rule refuses before the
+        // host layer is reached: the answer is a 303 to a page that names the
+        // reason, and never a document.
+        let answer = post(path, "", FORM).await;
+        assert_eq!(answer.status, StatusCode::SEE_OTHER, "POST {path}");
+        let location = answer.location.as_deref().unwrap_or("");
+        assert!(
+            location.starts_with('/') && !location.starts_with("//"),
+            "POST {path} pointed at {location:?}"
+        );
+        assert!(
+            location.contains("err="),
+            "POST {path} answered {location:?} with no reason"
+        );
+        assert!(!answer.is_a_page(), "POST {path} rendered a page");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_measure_route_answers_data_and_a_take_it_cannot_use_is_a_message() {
+    let answer = post(
+        "/act/calibrate/measure",
+        r#"{"label":"Loopback","rate":48000,"samples":[]}"#,
+        JSON,
+    )
+    .await;
+    assert_eq!(answer.status, StatusCode::OK);
+    assert!(answer.content_type.contains("application/json"));
+    assert!(!answer.is_a_page());
+    let reply: serde_json::Value = serde_json::from_str(&answer.body).expect("json");
+    assert_eq!(
+        reply["ok"].as_bool(),
+        Some(false),
+        "a take with no pairs was accepted"
+    );
+    assert!(
+        reply["err"].as_str().is_some_and(|text| !text.is_empty()),
+        "a refusal carries no reason: {}",
+        answer.body
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_chirp_file_is_the_audio_the_fixture_recorded() {
+    let actions = fixture("actions");
+    let wanted: Vec<String> = actions["get"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .map(|item| {
+                    format!(
+                        "{}={}",
+                        item["path"].as_str().unwrap_or(""),
+                        item["type"].as_str().unwrap_or("")
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    assert!(!wanted.is_empty(), "the fixture recorded no byte route");
+    for entry in wanted {
+        let (path, kind) = entry.split_once('=').expect("path=type");
+        let answer = get(path).await;
+        assert_eq!(answer.status, StatusCode::OK, "GET {path}");
+        assert!(
+            answer.content_type.starts_with(kind),
+            "GET {path} answered {} and not {kind}",
+            answer.content_type
+        );
+        assert!(!answer.is_a_page());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_gate_holds_on_the_published_host_and_never_on_the_lan() {
+    let open = lan();
+    assert_eq!(
+        gated(&open, "/", "192.168.1.9:8080", None).await.status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        gated(&open, "/", "pi.example.sg", None).await.status,
+        StatusCode::OK,
+        "an unconfigured Pi asked for credentials"
+    );
+
+    let closed = published();
+    let refused = gated(&closed, "/", "pi.example.sg", None).await;
+    assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+    assert!(
+        refused.content_type.starts_with("Basic realm="),
+        "no challenge"
+    );
+    assert_eq!(
+        gated(&closed, "/", "PI.EXAMPLE.SG:443", None).await.status,
+        StatusCode::UNAUTHORIZED,
+        "the port and the case of the published host must not matter"
+    );
+    assert_eq!(
+        gated(
+            &closed,
+            "/",
+            "pi.example.sg",
+            Some("Basic dHJhdmlzOnNlY3JldA==")
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        gated(&closed, "/", "192.168.1.9:8080", None).await.status,
+        StatusCode::OK,
+        "the LAN was gated by a tunnel's setting"
+    );
+
+    // What the browser fetches to decide the page is installable arrives
+    // without the credentials it already holds, so it must not be gated.
+    for asset in ["/style.css", "/manifest.webmanifest", "/icon-192.png"] {
+        assert_eq!(
+            gated(&closed, asset, "pi.example.sg", None).await.status,
+            StatusCode::OK,
+            "{asset} was gated"
+        );
+    }
+
+    // The bundle is the page's own code and stays behind the gate.
+    if let Some(bundle) = bundle::url("pi-dash.js") {
+        assert_eq!(
+            gated(&closed, &bundle, "pi.example.sg", None).await.status,
+            StatusCode::UNAUTHORIZED,
+            "the client bundle was served without credentials"
+        );
+        assert_eq!(
+            gated(&closed, &bundle, "192.168.1.9:8080", None)
+                .await
+                .status,
+            StatusCode::OK
+        );
+    }
+}
