@@ -54,6 +54,40 @@ sudo tailscale up          # authenticate
 # Dashboard: http://raspberrypi.local:8080
 ```
 
+## Phone, home screen and the tunnel
+
+Three ways in, one app behind each:
+
+| from | URL | auth |
+|---|---|---|
+| same Wi-Fi | `http://<lan-ip>:8080` | none |
+| Tailscale, any network | `http://<tailscale-ip>:8080` | none |
+| anywhere | `https://pi-dash.ninosh.us` | HTTP Basic |
+
+The Wi-Fi address is on the System page; `tailscale status` prints the other.
+
+Install it as an app: open the URL in Chrome on Android, menu → **Add to home
+screen** (*Install app* on the HTTPS one). The manifest asks for
+`display: standalone`, so the icon opens without browser chrome and the tab bar
+lands on the safe area. Icons live in `assets/icon-{192,512,maskable}.png`; the
+manifest is inlined in `src/app/manifest.rs`.
+
+The public hostname is a Cloudflare Tunnel run on the Pi by
+`cloudflared-pi-dash.service` (`/etc/cloudflared/config.yml`, tunnel `pi-dash`,
+DNS CNAME `pi-dash.ninosh.us`). It is the only address that asks for a password:
+
+```bash
+sudo cat /etc/pi-dash.env          # PI_DASH_AUTH=user:password, PI_DASH_PUBLIC_HOST=...
+sudo systemctl restart pi-dash     # after changing the password
+```
+
+The gate matches the request `Host`, so LAN and Tailscale requests are untouched.
+`/manifest.webmanifest`, the three icons, `/style.css` and `/live.js` stay open on
+the public host — Chrome fetches them for its installability check without the
+credentials it already holds, and none of them carries data. Pages, `/frag/*` and
+every action need the password. The workstation copy of the credentials is
+`~/.config/raspberry-pi-3b/dashboard-auth` (mode 600).
+
 ## Find it on the network
 
 ```bash
@@ -77,11 +111,13 @@ cargo test                  # parsers, MPD client, route table
 ```
 
 Overrides (all optional): `PI_DATA_DIR`, `PI_MUSIC_DIR`, `MINIDLNA_DB`,
-`MPD_HOST`, `MPD_PORT`, `PI_DASH_HOST`, `PI_DASH_PORT`. The unit is
-`deploy/pi-dash.service`; it runs as root because the panels restart minidlna
-and drive `bluetoothctl` and `amixer`. There is no authentication - anyone on
-the LAN can drive the player and the Wi-Fi list, so keep it off untrusted
-networks. Design and scope: `specs/001-topcoat-ssr-port/`.
+`MPD_HOST`, `MPD_PORT`, `PI_DASH_HOST`, `PI_DASH_PORT`, plus
+`PI_DASH_AUTH`/`PI_DASH_PUBLIC_HOST` for the published hostname (see above). The
+unit is `deploy/pi-dash.service`; it runs as root because the panels restart
+minidlna and drive `bluetoothctl` and `amixer`. On the LAN there is no
+authentication - anyone who reaches `:8080` can drive the player and the Wi-Fi
+list - so keep the LAN open only where you trust the devices on it. Design and
+scope: `specs/001-topcoat-ssr-port/`.
 
 ## Rebuild the DLNA playlist
 

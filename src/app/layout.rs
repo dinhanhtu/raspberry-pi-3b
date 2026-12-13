@@ -37,6 +37,11 @@ pub async fn shell(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
                 <title>"pi-dash"</title>
                 <link rel="stylesheet" href="/style.css" />
                 <link rel="icon" href="/art?placeholder=1" />
+                <link rel="manifest" href="/manifest.webmanifest" />
+                <link rel="apple-touch-icon" href="/icon-192.png" />
+                <meta name="mobile-web-app-capable" content="yes" />
+                <meta name="apple-mobile-web-app-capable" content="yes" />
+                <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
             </head>
             <body>
                 <div class="shell">

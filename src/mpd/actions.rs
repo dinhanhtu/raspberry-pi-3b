@@ -97,6 +97,8 @@ mod tests {
             mpd_port: port,
             host: "127.0.0.1".into(),
             port: 0,
+            auth: None,
+            public_host: None,
         }
     }
 

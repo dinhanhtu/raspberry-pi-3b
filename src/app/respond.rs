@@ -22,6 +22,32 @@ pub fn bytes(content_type: &str, data: Vec<u8>) -> Response {
         .expect("response")
 }
 
+/// Bytes the binary carries (the home-screen icons): the embedded copy is
+/// borrowed, not rebuilt per request, and revalidated like the stylesheet.
+pub fn asset(content_type: &str, data: &'static [u8]) -> Response {
+    Response::builder()
+        .status(200)
+        .header("content-type", content_type)
+        .header("cache-control", "no-cache")
+        .body(Body::from(data))
+        .expect("response")
+}
+
+/// The challenge for the public hostname: a browser re-asks with credentials
+/// instead of showing a bare 401 page.
+pub fn unauthorized() -> Response {
+    Response::builder()
+        .status(401)
+        .header(
+            "www-authenticate",
+            "Basic realm=\"pi-dash\", charset=\"UTF-8\"",
+        )
+        .header("content-type", "text/plain; charset=utf-8")
+        .header("cache-control", "no-store")
+        .body(Body::from("authentication required\n"))
+        .expect("response")
+}
+
 pub fn text(content_type: &str, body: &'static str) -> Response {
     Response::builder()
         .status(200)

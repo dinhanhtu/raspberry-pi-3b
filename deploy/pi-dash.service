@@ -14,6 +14,10 @@ User=root
 # its CSS and JS are embedded in it: no working directory, nothing to copy.
 ExecStart=/mnt/data/pi-dash
 Environment=PI_DASH_PORT=8080
+# Only present once the dashboard is published through a tunnel: it carries
+# PI_DASH_AUTH and PI_DASH_PUBLIC_HOST, which turn on the Basic-auth gate for
+# that hostname alone. The `-` keeps a LAN-only Pi booting without it.
+EnvironmentFile=-/etc/pi-dash.env
 Restart=always
 RestartSec=3
 

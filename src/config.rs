@@ -13,6 +13,10 @@ pub struct Config {
     pub mpd_port: u16,
     pub host: String,
     pub port: u16,
+    /// `user:password` for the public hostname, when the dashboard is published.
+    pub auth: Option<String>,
+    /// The hostname the password applies to; other Hosts stay open on the LAN.
+    pub public_host: Option<String>,
 }
 
 fn get(key: &str, default: &str) -> String {
@@ -20,6 +24,10 @@ fn get(key: &str, default: &str) -> String {
         .ok()
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| default.to_string())
+}
+
+fn optional(key: &str) -> Option<String> {
+    env::var(key).ok().filter(|value| !value.is_empty())
 }
 
 fn num<T: std::str::FromStr>(key: &str, default: T) -> T {
@@ -39,6 +47,8 @@ impl Config {
             mpd_port: num("MPD_PORT", 6600),
             host: get("PI_DASH_HOST", "0.0.0.0"),
             port: num("PI_DASH_PORT", 8080),
+            auth: optional("PI_DASH_AUTH"),
+            public_host: optional("PI_DASH_PUBLIC_HOST"),
         }
     }
 }
@@ -47,7 +57,7 @@ impl Config {
 mod tests {
     use super::*;
 
-    const KEYS: [&str; 7] = [
+    const KEYS: [&str; 9] = [
         "PI_DATA_DIR",
         "PI_MUSIC_DIR",
         "MINIDLNA_DB",
@@ -55,6 +65,8 @@ mod tests {
         "MPD_PORT",
         "PI_DASH_HOST",
         "PI_DASH_PORT",
+        "PI_DASH_AUTH",
+        "PI_DASH_PUBLIC_HOST",
     ];
 
     /// One test, not two: the process environment is shared by every test in
@@ -75,17 +87,23 @@ mod tests {
         assert_eq!(cfg.mpd_port, 6600);
         assert_eq!(cfg.host, "0.0.0.0");
         assert_eq!(cfg.port, 8080);
+        assert!(cfg.auth.is_none());
+        assert!(cfg.public_host.is_none());
 
         unsafe {
             env::set_var("PI_DATA_DIR", "/tmp/media");
             env::set_var("MPD_PORT", "6611");
             env::set_var("PI_MUSIC_DIR", "");
+            env::set_var("PI_DASH_AUTH", "pi:dash");
+            env::set_var("PI_DASH_PUBLIC_HOST", "pi-dash.ninosh.us");
         }
         let cfg = Config::from_env();
         assert_eq!(cfg.data_dir, PathBuf::from("/tmp/media"));
         assert_eq!(cfg.mpd_port, 6611);
         // A blank variable counts as unset, exactly like the Python server.
         assert_eq!(cfg.music_dir, PathBuf::from("/mnt/data/music"));
+        assert_eq!(cfg.auth.as_deref(), Some("pi:dash"));
+        assert_eq!(cfg.public_host.as_deref(), Some("pi-dash.ninosh.us"));
         for key in KEYS {
             unsafe { env::remove_var(key) };
         }

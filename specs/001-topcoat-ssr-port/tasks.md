@@ -175,3 +175,23 @@ Deployed to the Pi over Tailscale (`./deploy/deploy.sh 100.89.17.83`, armv7 musl
 Two defects surfaced only on hardware and are fixed in `2b91b84`: the chip/list/danger/check classes
 had no CSS (folder chips rendered as one run-on paragraph), and `deploy.sh` used `enable --now`,
 which left the previously running binary serving after a rebuild — it now restarts the unit.
+
+### RPI-DASH-QA-026 — phone, home screen, public hostname (done)
+
+- Manifest + icons served from the binary: `/manifest.webmanifest`,
+  `/icon-192.png`, `/icon-512.png`, `/icon-maskable.png`; `layout::shell` carries
+  the manifest link, the apple-touch icon and the standalone meta tags.
+  Chrome over the public HTTPS URL reports `Page.getAppManifest` with no errors,
+  `display: kStandalone`, three icons, and **no** installability errors, so the
+  Android home-screen install produces a standalone app rather than a bookmark.
+- Access paths verified on real hardware: `http://100.89.17.83:8080` (Tailscale)
+  and the LAN address from the System page answer 200 with no auth; the public
+  hostname answers 401 without credentials and 200 with them.
+- `https://pi-dash.ninosh.us` is a Cloudflare Tunnel (`pi-dash`, id
+  `7aa889c8-9183-432d-bbe3-93e0809c65d7`) run on the Pi by
+  `cloudflared-pi-dash.service`; ingress in `/etc/cloudflared/config.yml`,
+  credentials `/etc/cloudflared/<id>.json` (0600).
+- The Basic-auth gate (`src/app/auth.rs`) matches the request `Host`, so LAN and
+  Tailscale stay passwordless; `/frag/*`, pages and actions are gated, while the
+  manifest, icons, stylesheet and poller are exempt because Chrome's
+  installability fetch omits the credentials it holds.

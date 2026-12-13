@@ -7,13 +7,18 @@
 
 pub mod act;
 pub mod art;
+pub mod auth;
 pub mod bluetooth;
 pub mod browse;
 pub mod frag;
+pub mod icon_192;
+pub mod icon_512;
+pub mod icon_maskable;
 pub mod index;
 pub mod layout;
 pub mod library;
 pub mod live_js;
+pub mod manifest;
 pub mod respond;
 pub mod scans;
 pub mod style_css;
@@ -29,16 +34,21 @@ use crate::ui::format::Flash;
 pub fn router(cfg: Config) -> Router {
     // Pages carry absolute paths, so they are registered here; fragments and
     // action routes take their paths from the module tree.
-    module_router!()
+    let router = module_router!()
         .page(index::player_page)
         .page(library::library_page)
         .page(browse::browse_page)
         .page(bluetooth::bluetooth_page)
         .page(wifi::wifi_page)
         .page(system::system_page)
-        .layout(layout::shell)
-        .with(cfg)
-        .build()
+        .layout(layout::shell);
+    // The tunnel hostname carries a password; the LAN and Tailscale addresses
+    // do not, since the gate matches on Host.
+    let router = match (cfg.auth.clone(), cfg.public_host.clone()) {
+        (Some(auth), Some(host)) => router.layer(auth::Gate::new(auth, host)),
+        _ => router,
+    };
+    router.with(cfg).build()
 }
 
 /// Per-request copy of the configuration. Five small paths: cheaper than
