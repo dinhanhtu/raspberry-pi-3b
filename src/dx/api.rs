@@ -34,6 +34,20 @@ const QUEUE_LIMIT: i64 = 120;
 #[cfg(feature = "server")]
 const QUEUE_CONTEXT: i64 = 20;
 
+/// The query string this page was requested with.
+///
+/// An action answers with a `303` to the page it acted on, and the outcome
+/// rides in that answer's URL. Reading the URL here rather than with a script
+/// after hydration is what makes the message part of the markup the server
+/// sends: a landed refusal is visible to a browser with the client absent, and
+/// the page does not print it a second time once hydration lands.
+#[server]
+pub async fn page_query() -> Result<String, ServerFnError> {
+    use dioxus::fullstack::FullstackContext;
+    let uri = FullstackContext::extract::<axum::extract::OriginalUri, _>().await?;
+    Ok(uri.0.query().unwrap_or_default().to_string())
+}
+
 /// Host vitals and the Pi's own clock, in one answer: uptime, load, memory, the
 /// data partition, temperature and the throttle word.
 #[server]
@@ -64,7 +78,9 @@ pub async fn panel_queue() -> Result<Read<QueueRead>, ServerFnError> {
     })
     .await;
     Ok(match read {
-        Ok(Ok((entries, pos, length))) => Read::ok(QueueRead::new(entries, pos, length)),
+        // `queue_with_pos` answers `(entries, length, pos)`; the panel shows the
+        // window and the total, so the two numbers are not interchangeable.
+        Ok(Ok((entries, length, pos))) => Read::ok(QueueRead::new(entries, pos, length)),
         Ok(Err(err)) => Read::failed(err.0),
         Err(err) => Read::failed(format!("queue task failed: {err}")),
     })

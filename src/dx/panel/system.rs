@@ -1,10 +1,10 @@
 // The system panel: what the Pi is doing right now.
 //
-// The answer is a `use_server_future`, so the server settles it before it
-// renders and the browser hydrates the same markup instead of showing a
-// placeholder first. The poll only keeps it current, and a failed poll leaves
-// the last answer on screen (`poll::keep`) - a host tool that times out is not a
-// reason for the panel to blank.
+// The answer is settled by the server before it renders and the browser
+// hydrates the same markup instead of showing a placeholder first; the poll
+// after it only keeps the value current, and a failed poll leaves the last
+// answer on screen - a host tool that times out is not a reason for the panel
+// to blank.
 //
 // The markup is the topcoat panel's: the same card, the same six stats, the same
 // two meters and the same throttle sentence, so a reader's page does not change
@@ -14,54 +14,14 @@ use dioxus::prelude::*;
 
 use crate::dx::api;
 use crate::dx::poll;
-use crate::dx::read::Read;
-use crate::dx::timer;
 use crate::format;
 use crate::model::{Snapshot, SystemStatus};
 
 #[component]
 pub fn System() -> Element {
-    // `?` bubbles the suspense: the server settles the host's answer before it
-    // renders, and the browser hydrates from the same serialized value.
-    let boot = use_server_future(api::panel_system)?;
-    let mut latest = use_signal(|| None::<Read<Snapshot>>);
-    let mut in_flight = use_signal(|| false);
-    let mut hidden = use_signal(|| false);
-
-    let first = boot().and_then(Result::ok);
-    use_effect(move || {
-        if let Some(Ok(read)) = boot() {
-            latest.set(Some(read));
-        }
-    });
-
-    // One beat: ask only when the tab is visible and nothing is already out.
-    use_future(move || async move {
-        loop {
-            timer::sleep(2).await;
-            if poll::should_poll(hidden(), in_flight()) {
-                in_flight.set(true);
-                let answer = api::panel_system().await.map_err(|_| ());
-                latest.set(poll::keep_read(latest(), answer));
-                in_flight.set(false);
-            }
-        }
-    });
-
-    // A phone in a pocket must not keep the Pi answering a panel nobody reads.
-    use_future(move || async move {
-        let mut watch = document::eval(
-            "document.addEventListener('visibilitychange', () => dioxus.send(document.hidden)); \
-             dioxus.send(document.hidden);",
-        );
-        while let Ok(value) = watch.recv::<bool>().await {
-            hidden.set(value);
-        }
-    });
-
-    let shown = latest().or(first);
+    let shown = poll::live(2, api::panel_system)?;
     rsx! {
-        match shown {
+        match shown() {
             None => rsx! { section { class: "card full", p { class: "muted", "reading the host…" } } },
             Some(read) => rsx! {
                 // The host's message sits above the last good value, not
@@ -148,8 +108,8 @@ fn Vitals(snapshot: Snapshot) -> Element {
                 }
             }
             div { style: "margin-top:12px",
-                Meter { percent: memory, tone: format::pressure_tone(memory) }
-                Meter { percent: disk, tone: format::pressure_tone(disk) }
+                Meter { percent: memory, tone: format::pressure_tone(memory).to_string() }
+                Meter { percent: disk, tone: format::pressure_tone(disk).to_string() }
             }
             p { class: "muted small", style: "margin-bottom:0",
                 "{status.model} · {status.kernel} · {status.hostname}"

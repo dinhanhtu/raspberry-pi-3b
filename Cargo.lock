@@ -2579,6 +2579,7 @@ version = "2.0.0"
 dependencies = [
  "axum",
  "dioxus",
+ "gloo-net",
  "gloo-timers",
  "libc",
  "rusqlite",

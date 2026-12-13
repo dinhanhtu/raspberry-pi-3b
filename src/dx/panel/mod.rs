@@ -2,4 +2,6 @@
 // reaches the host only through `crate::dx::api` (reads) and `/act/*` (writes).
 
 pub mod missing;
+pub mod player;
+pub mod queue;
 pub mod system;

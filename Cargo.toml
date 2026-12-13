@@ -19,7 +19,7 @@ topcoat = ["dep:topcoat", "host"]
 # The port. The client half is built for wasm32 with `web`, the server half for
 # the Pi with `server`; both link the same `#[server]` functions and components.
 dioxus = ["dep:dioxus"]
-web = ["dioxus", "dioxus/web", "dep:gloo-timers"]
+web = ["dioxus", "dioxus/web", "dep:gloo-timers", "dep:gloo-net"]
 server = ["dioxus", "dioxus/server", "host", "dep:axum"]
 # What the Pi-side binary needs whatever draws the pages. rusqlite and libc are
 # host-only: a wasm client has no filesystem index and no statvfs.
@@ -41,6 +41,10 @@ axum = { version = "0.8", optional = true }
 # A timer that exists in both targets: the panel's poll runs in the browser and
 # on the Pi, and `std::thread::sleep` would stall a wasm worker.
 gloo-timers = { version = "0.3", optional = true, features = ["futures"] }
+# The browser posts a form's own fields so an action never takes the page down.
+# Only the wasm half has a fetch to do it with, so this is a `web` dependency
+# and the Pi's build never compiles it.
+gloo-net = { version = "0.6", optional = true, default-features = false, features = ["http"] }
 
 [profile.release]
 opt-level = "s"

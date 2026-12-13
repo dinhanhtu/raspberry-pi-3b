@@ -31,11 +31,6 @@ impl<T> Draft<T> {
         self.typed = Some(value);
     }
 
-    /// Whether a value is waiting to be sent.
-    pub fn pending(&self) -> bool {
-        self.typed.is_some()
-    }
-
     /// The server answered. A short answer never overwrites an unsent edit: the
     /// reader is still choosing, and the value under their finger is theirs.
     pub fn heard(&mut self, sent: T) {
@@ -68,7 +63,6 @@ mod tests {
         slider.edited(55);
         slider.heard(40);
         assert_eq!(*slider.show(), 55, "the poll took the value back");
-        assert!(slider.pending());
     }
 
     #[test]
@@ -76,7 +70,6 @@ mod tests {
         let mut slider = Draft::new(40);
         slider.heard(300);
         assert_eq!(*slider.show(), 300);
-        assert!(!slider.pending());
     }
 
     #[test]
@@ -85,7 +78,6 @@ mod tests {
         slider.edited(55);
         slider.submitted(55);
         assert_eq!(*slider.show(), 55);
-        assert!(!slider.pending());
         // The next poll can move it again: nothing is being edited.
         slider.heard(60);
         assert_eq!(*slider.show(), 60);

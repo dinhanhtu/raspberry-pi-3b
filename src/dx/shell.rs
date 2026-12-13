@@ -7,8 +7,12 @@
 
 use dioxus::prelude::*;
 
+use super::api;
 use super::assets;
+use super::flash::{Banner, FlashSlot};
+use super::nudge::Nudge;
 use super::routes::Route;
+use crate::format;
 
 const NAV: [(&str, &str, &str); 6] = [
     ("/", "Player", "▶"),
@@ -31,6 +35,18 @@ pub fn is_current(path: &str, href: &str) -> bool {
 
 #[component]
 pub fn Shell() -> Element {
+    // Two values outlive a page: the action nudge every panel watches, and the
+    // line the last action left. Both belong to the app rather than to a card,
+    // because one action changes several cards at once.
+    //
+    // The line starts from the URL this page was requested with, so a landed
+    // `303` says what happened in the markup the server sends.
+    Nudge::provide();
+    let query = use_server_future(api::page_query)?;
+    let landed = query()
+        .and_then(std::result::Result::ok)
+        .unwrap_or_default();
+    FlashSlot::provide(format::flash(Some(landed.trim_start_matches('?'))));
     let route: Route = use_route();
     let path = route.to_string();
     let path = path.split(['?', '#']).next().unwrap_or("/").to_string();
@@ -67,7 +83,10 @@ pub fn Shell() -> Element {
                     }
                 }
             }
-            main { Outlet::<Route> {} }
+            main {
+                Banner {}
+                Outlet::<Route> {}
+            }
             nav { class: "tabbar", "aria-label": "Sections",
                 for (href , label , icon) in NAV {
                     a {
