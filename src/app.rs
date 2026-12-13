@@ -10,6 +10,8 @@ pub mod art;
 pub mod auth;
 pub mod bluetooth;
 pub mod browse;
+pub mod calibrate;
+pub mod calibrate_js;
 pub mod frag;
 pub mod icon_192;
 pub mod icon_512;
@@ -41,6 +43,7 @@ pub fn router(cfg: Config) -> Router {
         .page(bluetooth::bluetooth_page)
         .page(wifi::wifi_page)
         .page(system::system_page)
+        .page(calibrate::calibrate_page)
         .layout(layout::shell);
     // The tunnel hostname carries a password; the LAN and Tailscale addresses
     // do not, since the gate matches on Host.

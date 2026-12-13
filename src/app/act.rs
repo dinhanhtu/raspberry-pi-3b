@@ -4,6 +4,7 @@
 
 pub mod audio;
 pub mod bluetooth;
+pub mod calibrate;
 pub mod library;
 pub mod player;
 pub mod wifi;

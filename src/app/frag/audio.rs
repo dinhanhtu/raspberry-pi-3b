@@ -104,7 +104,10 @@ pub async fn render(cx: &Cx) -> Result<impl View> {
             names(&live)
         )
     } else if airplay.wired && live.is_empty() {
-        format!("Playing to the wired output only: {} not open.", names(&dead))
+        format!(
+            "Playing to the wired output only: {} not open.",
+            names(&dead)
+        )
     } else if airplay.wired {
         format!(
             "Playing to the wired output and to {}; {} not open.",
@@ -112,7 +115,10 @@ pub async fn render(cx: &Cx) -> Result<impl View> {
             names(&dead)
         )
     } else if !live.is_empty() {
-        format!("Playing to {} only: the wired card is not open.", names(&live))
+        format!(
+            "Playing to {} only: the wired card is not open.",
+            names(&live)
+        )
     } else {
         "Streaming, but no output opened — see the error below.".to_string()
     };
@@ -205,6 +211,9 @@ pub async fn render(cx: &Cx) -> Result<impl View> {
             if !stage_error.is_empty() {
                 <p class="muted small">(stage_error)</p>
             }
+            <p class="muted small">
+                <a href="/calibrate">"Measure these delays with the phone"</a>
+            </p>
             <div class="spread" style="margin-top:16px">
                 <span class="muted small">"AirPlay"</span>
                 badge(label: airplay_state, tone: airplay_tone)

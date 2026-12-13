@@ -1,0 +1,345 @@
+// The measurement run, driven from the phone.
+//
+// The Pi cannot hear its own speakers, so the phone is both the microphone and
+// the clock: it records from before the chirp until after both copies have
+// arrived, decodes the take, thins it to 4 kHz and posts the samples back. The
+// Pi correlates them with the chirp it knows and replies with the gap.
+//
+// Every route answers 200 with `ok`/`err`; a failed round is reported next to
+// the speaker that caused it and does not abort the run.
+
+(function () {
+  "use strict";
+
+  const RATE = 4000;
+  // A take longer than this is thinned at the start; the chirps are near it.
+  const MAX_SECONDS = 12;
+  // Two rounds per speaker: the first one wakes a Bluetooth link up.
+  const ROUNDS = 2;
+
+  const go = document.getElementById("cal-go");
+  const apply = document.getElementById("cal-apply");
+  const log = document.getElementById("cal-log");
+  const where = document.getElementById("cal-where");
+  const results = document.getElementById("cal-results");
+  const rows = Array.from(document.querySelectorAll("[data-cal-label]"));
+  const labels = rows.map(function (row) {
+    return row.getAttribute("data-cal-label");
+  });
+
+  function sleep(ms) {
+    return new Promise(function (resolve) {
+      setTimeout(resolve, ms);
+    });
+  }
+
+  function say(message) {
+    log.textContent = message;
+  }
+
+  function state(label, text) {
+    const row = rows.find(function (node) {
+      return node.getAttribute("data-cal-label") === label;
+    });
+    if (!row) return;
+    const cell = row.querySelector("[data-cal-state]");
+    if (cell) cell.textContent = text;
+  }
+
+  async function post(path, body) {
+    const reply = await fetch(path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body || {}),
+    });
+    if (!reply.ok) throw new Error(path + ": HTTP " + reply.status);
+    return reply.json();
+  }
+
+  function pickMime() {
+    const choices = [
+      "audio/webm;codecs=opus",
+      "audio/webm",
+      "audio/ogg;codecs=opus",
+      "audio/mp4",
+    ];
+    if (typeof MediaRecorder === "undefined") return null;
+    for (const choice of choices) {
+      if (MediaRecorder.isTypeSupported(choice)) return choice;
+    }
+    return "";
+  }
+
+  // One take around one chirp: open the microphone, ask for the chirp, and keep
+  // recording until both copies are in - the Pi's lead-in plus the longest
+  // delay on the way to the speaker.
+  async function record(trigger) {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+        channelCount: 1,
+      },
+      video: false,
+    });
+    const mime = pickMime();
+    const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+    const chunks = [];
+    recorder.ondataavailable = function (event) {
+      if (event.data && event.data.size) chunks.push(event.data);
+    };
+    const stopped = new Promise(function (resolve) {
+      recorder.onstop = function () {
+        resolve(new Blob(chunks, { type: recorder.mimeType }));
+      };
+    });
+    try {
+      recorder.start();
+      await sleep(250);
+      const burst = await trigger();
+      if (!burst.ok) throw new Error(burst.err || "the chirp was not played");
+      await sleep(burst.burst_ms + 900);
+    } finally {
+      if (recorder.state !== "inactive") recorder.stop();
+      stream.getTracks().forEach(function (track) {
+        track.stop();
+      });
+    }
+    return { blob: await stopped };
+  }
+
+  // Decode a take to mono i16 at RATE. The chirp lives below 2 kHz, so the
+  // browser's own resampler is filter enough.
+  async function decode(blob) {
+    const context = new AudioContext();
+    let buffer;
+    try {
+      buffer = await context.decodeAudioData(await blob.arrayBuffer());
+    } finally {
+      context.close();
+    }
+    const channels = buffer.numberOfChannels;
+    const length = Math.min(
+      buffer.length,
+      Math.ceil(buffer.sampleRate * MAX_SECONDS),
+    );
+    const mono = new Float32Array(length);
+    for (let channel = 0; channel < channels; channel += 1) {
+      const data = buffer.getChannelData(channel);
+      for (let index = 0; index < length; index += 1) {
+        mono[index] += data[index] / channels;
+      }
+    }
+    const frames = Math.max(1, Math.floor((length * RATE) / buffer.sampleRate));
+    const offline = new OfflineAudioContext(1, frames, RATE);
+    const source = offline.createBufferSource();
+    const copy = offline.createBuffer(1, length, buffer.sampleRate);
+    copy.copyToChannel(mono, 0);
+    source.buffer = copy;
+    source.connect(offline.destination);
+    source.start();
+    const rendered = await offline.startRendering();
+    const samples = rendered.getChannelData(0);
+    const pcm = new Int16Array(samples.length);
+    for (let index = 0; index < samples.length; index += 1) {
+      const value = Math.max(-1, Math.min(1, samples[index]));
+      pcm[index] = Math.round(value * 32767);
+    }
+    return pcm;
+  }
+
+  function publish(reply) {
+    if (!results) return;
+    results.textContent = "";
+    // The page states two settings the run changes: the wired output's hold and
+    // each speaker's own delay. Leaving them at their pre-run numbers would
+    // describe a setting the Apply just replaced.
+    const stageLine = document.getElementById("cal-stage");
+    if (stageLine) stageLine.textContent = String(reply.stage_ms);
+    const measured = {};
+    rows.forEach(function (row) {
+      const label = row.getAttribute("data-cal-label");
+      if (row.dataset.delta) measured[label] = Number(row.dataset.delta);
+    });
+    labels.forEach(function (label) {
+      const written = (reply.sinks || []).find(function (knob) {
+        return knob.label === label;
+      });
+      const line = document.createElement("tr");
+      const name = document.createElement("td");
+      name.textContent = label;
+      const heard = document.createElement("td");
+      heard.textContent =
+        measured[label] === undefined
+          ? "—"
+          : Math.round(measured[label]) + " ms late";
+      const next = document.createElement("td");
+      next.textContent = written ? written.delay_ms + " ms" : "unchanged";
+      line.append(name, heard, next);
+      results.append(line);
+      const now = document.querySelector('[data-cal-now="' + label + '"]');
+      if (now && written) now.textContent = written.delay_ms + " ms";
+    });
+  }
+
+  async function measureLabel(label, index, total) {
+    let last = null;
+    for (let round = 1; round <= ROUNDS; round += 1) {
+      state(label, "round " + round);
+      where.textContent =
+        "measuring " + label + " (" + (index + 1) + " of " + total + "), round " + round;
+      const solo = await post("/act/calibrate/solo", { label: label });
+      if (!solo.ok) throw new Error(solo.err || "the speaker could not be soloed");
+      const take = await record(function () {
+        return post("/act/calibrate/play", { label: label });
+      });
+      const pcm = await decode(take.blob);
+      const reply = await post("/act/calibrate/measure", {
+        label: label,
+        rate: RATE,
+        samples: Array.from(pcm),
+      });
+      if (!reply.ok) throw new Error(reply.err || "the recording was not readable");
+      last = reply;
+      const row = rows.find(function (node) {
+        return node.getAttribute("data-cal-label") === label;
+      });
+      if (row) row.dataset.delta = String(reply.delta_ms);
+      state(label, Math.round(reply.delta_ms) + " ms late");
+      say(
+        label +
+          ": the speaker arrives " +
+          Math.round(reply.delta_ms) +
+          " ms after the wired output (" +
+          Math.round(reply.arrivals_ms[0]) +
+          " and " +
+          Math.round(reply.arrivals_ms[1]) +
+          " ms into the take).",
+      );
+    }
+    return last;
+  }
+
+  async function run() {
+    go.disabled = true;
+    apply.disabled = true;
+    try {
+      const begin = await post("/act/calibrate/begin", {});
+      if (!begin.ok) {
+        say(begin.err || "the run could not start");
+        return;
+      }
+      if (!begin.listening || begin.listening.length === 0) {
+        say("no speaker is switched on");
+        return;
+      }
+      if (begin.playing) say("the player is stopped for the run and resumed on Apply.");
+      // Plain http on a LAN address has no microphone API at all: the run is
+      // open, so the file pickers below are the whole measurement.
+      if (!navigator.mediaDevices) {
+        where.textContent = "run open - pick a recording for each speaker below";
+        say("no microphone on this address: upload a recording per speaker, then press Apply.");
+        go.disabled = false;
+        return;
+      }
+      where.textContent = "starting";
+      const names = begin.listening;
+      for (let index = 0; index < names.length; index += 1) {
+        await measureLabel(names[index], index, names.length);
+      }
+      where.textContent = "measured " + names.length + " speaker(s); press Apply";
+      apply.disabled = false;
+    } catch (error) {
+      where.textContent = "";
+      say(String(error && error.message ? error.message : error));
+      // The run stays open on the Pi so a retry does not re-snapshot the knobs.
+      go.disabled = false;
+    }
+  }
+
+  async function commit() {
+    apply.disabled = true;
+    try {
+      const reply = await post("/act/calibrate/apply", {});
+      if (!reply.ok) {
+        say(reply.err || "the delays were not written");
+        apply.disabled = false;
+        return;
+      }
+      publish(reply);
+      let line =
+        "the wired output now waits " + reply.stage_ms + " ms; every speaker took the difference.";
+      if (reply.spread_ms > 3000) {
+        line +=
+          " The speakers are " +
+          Math.round(reply.spread_ms) +
+          " ms apart, more than the wired output can hold: measure again.";
+      }
+      say(line);
+      where.textContent = "applied";
+      go.disabled = false;
+    } catch (error) {
+      say(String(error && error.message ? error.message : error));
+      apply.disabled = false;
+    }
+  }
+
+  async function fromFile(label, input) {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    try {
+      state(label, "reading");
+      const solo = await post("/act/calibrate/solo", { label: label });
+      if (!solo.ok) throw new Error(solo.err || "the speaker could not be soloed");
+      const pcm = await decode(file);
+      const reply = await post("/act/calibrate/measure", {
+        label: label,
+        rate: RATE,
+        samples: Array.from(pcm),
+      });
+      if (!reply.ok) throw new Error(reply.err || "the recording was not readable");
+      const row = rows.find(function (node) {
+        return node.getAttribute("data-cal-label") === label;
+      });
+      if (row) row.dataset.delta = String(reply.delta_ms);
+      state(label, Math.round(reply.delta_ms) + " ms late");
+      say(label + ": " + Math.round(reply.delta_ms) + " ms late, from the file.");
+      apply.disabled = false;
+    } catch (error) {
+      state(label, "failed");
+      say(String(error && error.message ? error.message : error));
+    } finally {
+      input.value = "";
+    }
+  }
+
+  if (go) go.addEventListener("click", run);
+  if (apply) apply.addEventListener("click", commit);
+  document.querySelectorAll("[data-cal-play]").forEach(function (button) {
+    button.addEventListener("click", async function () {
+      const label = button.getAttribute("data-cal-play");
+      try {
+        const solo = await post("/act/calibrate/solo", { label: label });
+        if (!solo.ok) throw new Error(solo.err || "the speaker could not be soloed");
+        const reply = await post("/act/calibrate/play", { label: label });
+        if (!reply.ok) throw new Error(reply.err || "the chirp was not played");
+        say(
+          "chirp playing on " + label + " for " + Math.round(reply.burst_ms) + " ms.",
+        );
+      } catch (error) {
+        say(String(error && error.message ? error.message : error));
+      }
+    });
+  });
+  document.querySelectorAll("[data-cal-file]").forEach(function (input) {
+    input.addEventListener("change", function () {
+      fromFile(input.getAttribute("data-cal-file"), input);
+    });
+  });
+
+  if (!window.isSecureContext || !navigator.mediaDevices) {
+    where.textContent =
+      "the microphone needs the https address; use a recording and the file pickers below";
+  }
+})();

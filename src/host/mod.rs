@@ -5,6 +5,7 @@
 pub mod airplay;
 pub mod audio;
 pub mod bluetooth;
+pub mod calib;
 pub mod library;
 pub mod shape;
 pub mod sinks;

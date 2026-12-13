@@ -117,6 +117,65 @@ struct Inner {
 
 static INNER: OnceLock<Arc<Inner>> = OnceLock::new();
 
+/// A burst waiting to be played in place of the receiver: the calibration's
+/// chirp, which is the one sound this process makes on purpose.
+struct Burst {
+    frames: Vec<u8>,
+    pos: usize,
+    /// When the first chunk went out; the pace is measured from here so a
+    /// rounding error cannot accumulate over a two-second burst.
+    started: Option<Instant>,
+}
+
+static BURST: Mutex<Option<Burst>> = Mutex::new(None);
+static TESTING: AtomicBool = AtomicBool::new(false);
+
+/// Hand the router a burst to play instead of the receiver: it takes the
+/// outputs the way a sender's session does, and the receiver's silence is
+/// dropped for as long as it runs. A second call replaces a burst still going.
+pub fn inject(frames: Vec<u8>) -> Result<(), String> {
+    if frames.len() % shape::FRAME != 0 {
+        return Err("the burst is not whole frames".into());
+    }
+    let mut slot = BURST.lock().map_err(|_| "the burst slot is poisoned")?;
+    *slot = Some(Burst {
+        frames,
+        pos: 0,
+        started: None,
+    });
+    TESTING.store(true, Ordering::Relaxed);
+    Ok(())
+}
+
+/// Whether a burst is queued or going out. The panel greys out playback while
+/// it is, because the burst owns the outputs.
+pub fn testing() -> bool {
+    TESTING.load(Ordering::Relaxed)
+}
+
+/// The next slice of the queued burst, paced so it plays at realtime: every
+/// sink holds a bounded window and drops what overruns it, so a burst written
+/// faster than it plays would lose its chirp.
+fn burst_chunk() -> Option<Vec<u8>> {
+    let mut slot = BURST.lock().ok()?;
+    let burst = slot.as_mut()?;
+    let started = *burst.started.get_or_insert_with(Instant::now);
+    let frames = (burst.pos / shape::FRAME) as u64;
+    let due = started + Duration::from_micros(frames * 1_000_000 / u64::from(shape::RATE));
+    let now = Instant::now();
+    if due > now {
+        thread::sleep(due - now);
+    }
+    let take = CHUNK.min(burst.frames.len() - burst.pos);
+    let out = burst.frames[burst.pos..burst.pos + take].to_vec();
+    burst.pos += take;
+    if burst.pos >= burst.frames.len() {
+        *slot = None;
+        TESTING.store(false, Ordering::Relaxed);
+    }
+    Some(out)
+}
+
 pub fn status() -> Status {
     let Some(inner) = INNER.get() else {
         return Status::idle();
@@ -230,27 +289,41 @@ fn session(inner: &Inner, route: &Route, capture: &mut Child) {
                 sink.close(live);
             }
         }
-        if inner.streaming.load(Ordering::Relaxed)
-            && (!sender_active() || last_read.elapsed() > NO_DATA)
-        {
+        let sender = sender_active();
+        let pending = testing();
+        let streaming = inner.streaming.load(Ordering::Relaxed);
+        // A burst keeps the outputs taken until its last frame is out; then the
+        // session ends the way a receiver's does.
+        if streaming && !pending && (!sender || last_read.elapsed() > NO_DATA) {
             end(&mut wired, &mut bt, inner);
             ring = shape::Ring::default();
             applied = usize::MAX;
             primed = false;
         }
-        let Some(chunk) = read_capture(&mut source, &mut carry) else {
+        // Taking the outputs comes before reading anything, because a burst may
+        // be all there is: with no sender the loopback hands over no data at
+        // all, so a burst that waited for a capture read would never play.
+        if !streaming && (pending || sender) {
+            preempt(route);
+            inner.streaming.store(true, Ordering::Relaxed);
+            record(inner, None);
+            last_read = Instant::now();
+        }
+        // While a burst runs its own frames replace the capture: the receiver
+        // is silent then, and its pause is not the outputs going quiet.
+        let chunk = if pending {
+            burst_chunk()
+        } else {
+            read_capture(&mut source, &mut carry)
+        };
+        let Some(chunk) = chunk else {
             continue;
         };
         last_read = Instant::now();
         // Nobody is playing: drain the loopback (a full buffer would stall the
         // receiver) but write it nowhere.
-        if !sender_active() {
+        if !pending && !sender {
             continue;
-        }
-        if !inner.streaming.load(Ordering::Relaxed) {
-            preempt(route);
-            inner.streaming.store(true, Ordering::Relaxed);
-            record(inner, None);
         }
         inner
             .frames

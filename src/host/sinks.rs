@@ -131,6 +131,13 @@ pub fn get(label: &str) -> SinkShape {
         .unwrap_or_else(|| default_for(label))
 }
 
+/// Every sink's knobs, in the order the config lists them.
+pub fn all() -> Vec<SinkShape> {
+    INNER
+        .get()
+        .map(|inner| inner.shapes.lock().expect("sink lock").clone())
+        .unwrap_or_default()
+}
 /// Change one sink's knobs and save them. `None` leaves that knob alone, so the
 /// toggle and the delay form never overwrite each other.
 pub fn set(label: &str, enabled: Option<bool>, delay_ms: Option<u32>) -> Result<SinkShape, String> {
