@@ -12,6 +12,16 @@ mod ui;
 
 fn main() {
     let cfg = config::Config::from_env();
+    // A USB DAC that was the card output can be gone at boot (unplugged, or a
+    // brown-out dropped it off the bus). Re-pin "default" to a card that
+    // exists before anything opens it, so a missing DAC cannot silence the
+    // player until someone presses a button in the UI.
+    if let Some(card) = host::audio::repair_default(
+        std::path::Path::new("/proc/asound"),
+        std::path::Path::new("/etc/asound.conf"),
+    ) {
+        eprintln!("card output: the pinned card is gone, using card {card}");
+    }
     // The card output plays through this stage; start it before the server so
     // the FIFO is open before MPD reopens its pipe output.
     let stage = host::shape::start(&cfg.state_dir.join("shape.conf"));
@@ -25,7 +35,7 @@ fn main() {
     // into; nothing else in the process knows about it.
     host::airplay::start(host::airplay::Route {
         capture: cfg.airplay_device.clone(),
-        bt: cfg.bt_sink.clone(),
+        bt: cfg.bt_sinks.clone(),
         mpd_host: cfg.mpd_host.clone(),
         mpd_port: cfg.mpd_port,
     });

@@ -21,8 +21,10 @@ pub struct Config {
     pub public_host: Option<String>,
     /// Capture end of the ALSA loopback the AirPlay receiver writes into.
     pub airplay_device: String,
-    /// BlueALSA A2DP device the AirPlay router also feeds; empty disables it.
-    pub bt_sink: Option<String>,
+    /// BlueALSA A2DP devices the AirPlay router also feeds, in order; empty
+    /// disables the Bluetooth fan-out. An entry may carry a `label@` prefix
+    /// (`HOCO@bluealsa:DEV=…`) that only names it in the panel.
+    pub bt_sinks: Vec<String>,
 }
 
 fn get(key: &str, default: &str) -> String {
@@ -39,6 +41,17 @@ fn optional(key: &str) -> Option<String> {
 /// The HOCO HC35 that `scripts/pi-bt-output.sh` gives MPD. AirPlay fans out to
 /// the same speaker by default.
 pub const DEFAULT_BT_SINK: &str = "bluealsa:DEV=F6:40:D0:A0:46:10,PROFILE=a2dp";
+
+/// `PI_BT_SINK` as a list. `;` and newlines separate entries — a BlueALSA
+/// device (`bluealsa:DEV=<mac>,PROFILE=a2dp`) already contains commas.
+fn split_sinks(value: &str) -> Vec<String> {
+    value
+        .split([';', '\n'])
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty())
+        .map(String::from)
+        .collect()
+}
 
 fn num<T: std::str::FromStr>(key: &str, default: T) -> T {
     env::var(key)
@@ -62,11 +75,12 @@ impl Config {
             public_host: optional("PI_DASH_PUBLIC_HOST"),
             airplay_device: get("PI_AIRPLAY_DEVICE", "hw:Loopback,1,0"),
             // Unset takes the speaker `scripts/pi-bt-output.sh` writes into
-            // MPD's config; set empty for a wired-only AirPlay session.
-            bt_sink: match env::var("PI_BT_SINK") {
-                Ok(value) if value.is_empty() => None,
-                Ok(value) => Some(value),
-                Err(_) => Some(DEFAULT_BT_SINK.to_string()),
+            // MPD's config; set empty for a wired-only AirPlay session. Several
+            // speakers are separated by `;` or a newline, not by a comma: a
+            // BlueALSA device string has commas of its own.
+            bt_sinks: match env::var("PI_BT_SINK") {
+                Ok(value) => split_sinks(&value),
+                Err(_) => vec![DEFAULT_BT_SINK.to_string()],
             },
         }
     }
@@ -113,7 +127,7 @@ mod tests {
         assert!(cfg.auth.is_none());
         assert!(cfg.public_host.is_none());
         assert_eq!(cfg.airplay_device, "hw:Loopback,1,0");
-        assert_eq!(cfg.bt_sink.as_deref(), Some(DEFAULT_BT_SINK));
+        assert_eq!(cfg.bt_sinks, vec![DEFAULT_BT_SINK.to_string()]);
 
         unsafe {
             env::set_var("PI_DATA_DIR", "/tmp/media");
@@ -133,7 +147,16 @@ mod tests {
         assert_eq!(cfg.public_host.as_deref(), Some("pi-dash.ninosh.us"));
         // An explicit blank turns the Bluetooth fan-out off; the fallback is
         // the speaker pi-bt-output.sh configures.
-        assert!(cfg.bt_sink.is_none());
+        assert!(cfg.bt_sinks.is_empty());
+
+        // Two speakers, one of them labelled for the panel. Commas inside a
+        // device string must not split it.
+        let btr5 = "bluealsa:DEV=00:11:22:33:44:55,PROFILE=a2dp";
+        unsafe { env::set_var("PI_BT_SINK", format!("HOCO@{DEFAULT_BT_SINK}; {btr5}\n")) };
+        let cfg = Config::from_env();
+        assert_eq!(cfg.bt_sinks.len(), 2);
+        assert_eq!(cfg.bt_sinks[0], format!("HOCO@{DEFAULT_BT_SINK}"));
+        assert_eq!(cfg.bt_sinks[1], btr5);
         for key in KEYS {
             unsafe { env::remove_var(key) };
         }

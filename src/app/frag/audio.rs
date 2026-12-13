@@ -47,15 +47,52 @@ pub async fn render(cx: &Cx) -> Result<impl View> {
         "off"
     };
     let airplay_tone = if airplay.streaming { "good" } else { "" };
-    let airplay_detail = match (airplay.streaming, airplay.wired, airplay.bt) {
-        (false, _, _) => "The receiver plays into a loopback; when AirPlay starts the router takes the card over and MPD stops.".to_string(),
-        (true, true, true) => format!(
-            "Playing to the wired output (delayed and levelled here) and to the Bluetooth speaker: {} frames so far.",
+    let live: Vec<&str> = airplay
+        .bt
+        .iter()
+        .filter(|link| link.live)
+        .map(|link| link.label.as_str())
+        .collect();
+    let dead: Vec<&str> = airplay
+        .bt
+        .iter()
+        .filter(|link| !link.live)
+        .map(|link| link.label.as_str())
+        .collect();
+    let airplay_detail = if !airplay.streaming {
+        "The receiver plays into a loopback; when AirPlay starts the router takes the card over and MPD stops.".to_string()
+    } else if airplay.wired && live.is_empty() && dead.is_empty() {
+        format!(
+            "Playing to the wired output only — no Bluetooth sink is configured: {} frames so far.",
             airplay.frames
-        ),
-        (true, true, false) => "Playing to the wired output only: the Bluetooth speaker is not open.".to_string(),
-        (true, false, true) => "Playing to the Bluetooth speaker only: the wired card is not open.".to_string(),
-        (true, false, false) => "Streaming, but no output opened — see the error below.".to_string(),
+        )
+    } else if airplay.wired && dead.is_empty() {
+        format!(
+            "Playing to the wired output (delayed and levelled here) and to {}: {} frames so far.",
+            names(&live),
+            airplay.frames
+        )
+    } else if airplay.wired && live.is_empty() {
+        format!(
+            "Playing to the wired output only: {} not open. {} frames so far.",
+            names(&dead),
+            airplay.frames
+        )
+    } else if airplay.wired {
+        format!(
+            "Playing to the wired output and to {}; {} not open. {} frames so far.",
+            names(&live),
+            names(&dead),
+            airplay.frames
+        )
+    } else if !live.is_empty() {
+        format!(
+            "Playing to {} only: the wired card is not open. {} frames so far.",
+            names(&live),
+            airplay.frames
+        )
+    } else {
+        "Streaming, but no output opened — see the error below.".to_string()
     };
     let airplay_error = airplay.error.clone().unwrap_or_default();
     Ok(view! {
@@ -127,11 +164,32 @@ pub async fn render(cx: &Cx) -> Result<impl View> {
             <p class="muted small">
                 (airplay_detail)
             </p>
+            if !airplay.bt.is_empty() {
+                <div class="row">
+                    for link in &airplay.bt {
+                        badge(label: link.label.as_str(), tone: if link.live { "good" } else { "" })
+                    }
+                </div>
+            }
             if !airplay_error.is_empty() {
                 <p class="muted small">(airplay_error)</p>
             }
         </section>
     })
+}
+
+/// `a`, `a and b`, `a, b, and c` — small lists read better than a join.
+fn names(list: &[&str]) -> String {
+    match list {
+        [] => "nothing".to_string(),
+        [one] => (*one).to_string(),
+        [first, second] => format!("{first} and {second}"),
+        _ => format!(
+            "{}, and {}",
+            list[..list.len() - 1].join(", "),
+            list[list.len() - 1]
+        ),
+    }
 }
 
 /// The panel as a component, so a page can place it in its own `view!`.

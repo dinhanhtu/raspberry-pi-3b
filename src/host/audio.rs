@@ -217,6 +217,50 @@ pub fn asound_conf(card: u32) -> String {
     )
 }
 
+/// The card to pin when the configured one is gone: a USB DAC, else the
+/// lowest-index card that is not the ALSA loopback (the Pi's own jack is card
+/// 0, and it is always there).
+pub fn fallback_card(cards: &[Card]) -> Option<u32> {
+    cards
+        .iter()
+        .find(|card| card.usb)
+        .or_else(|| {
+            cards
+                .iter()
+                .find(|card| !card.name.eq_ignore_ascii_case("loopback"))
+        })
+        .map(|card| card.index)
+}
+
+/// Re-pin ALSA "default" when the card it names is no longer on the bus, and
+/// report the card it moved to (`None` when the pin is fine or nothing else is
+/// available). A USB DAC can vanish mid-session — brown-out, cable, switch-off
+/// — and every player then fails at once with "cannot get card index".
+///
+/// Only the dashboard's own `asound.conf` (one `slave.pcm "hw:N,0"`) or a
+/// missing one is rewritten: a hand-written config is left alone.
+pub fn repair_default(root: &Path, conf: &Path) -> Option<u32> {
+    let cards = cards(root);
+    let text = std::fs::read_to_string(conf).unwrap_or_default();
+    let pinned = pinned_card(&text);
+    match pinned {
+        // The card is there: nothing to do.
+        Some(index) if cards.iter().any(|card| card.index == index) => return None,
+        // Ours, and broken.
+        Some(_) => {}
+        // No config at all: ours to write. Anything else is someone's own
+        // routing, not a stale pin.
+        None if text.trim().is_empty() => {}
+        None => return None,
+    }
+    let target = fallback_card(&cards)?;
+    if Some(target) == pinned {
+        return None;
+    }
+    std::fs::write(conf, asound_conf(target)).ok()?;
+    Some(target)
+}
+
 /// Point ALSA "default" at `card`. The player no longer holds the card itself —
 /// its output goes through the delay stage — so only that stage has to reopen
 /// its device; MPD keeps playing, and the other outputs are not disturbed.
@@ -380,5 +424,81 @@ mod tests {
         assert_eq!(default_card(&cards, Some("slave.pcm \"hw:0\"")), Some(0));
         assert_eq!(default_card(&cards[..1], None), Some(0));
         assert_eq!(default_card(&[], None), None);
+    }
+
+    /// A card directory as /proc/asound shows it: `id`, and `usbid` only for
+    /// USB devices.
+    fn card_dir(root: &Path, index: u32, name: &str, usb: bool) {
+        let dir = root.join(format!("card{index}"));
+        std::fs::create_dir_all(&dir).expect("card dir");
+        std::fs::write(dir.join("id"), format!("{name}\n")).expect("card id");
+        if usb {
+            std::fs::write(dir.join("usbid"), "").expect("usbid");
+        }
+    }
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!("pi-dash-{name}"));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("scratch dir");
+        root
+    }
+
+    #[test]
+    fn a_usb_dac_wins_and_the_loopback_never_does() {
+        let root = scratch("fallback-card");
+        card_dir(&root, 0, "Headphones", false);
+        card_dir(&root, 2, "BTR5", true);
+        card_dir(&root, 3, "Loopback", false);
+        assert_eq!(fallback_card(&cards(&root)), Some(2));
+        // No DAC on the bus: the Pi's own jack, not the loopback card.
+        std::fs::remove_dir_all(root.join("card2")).expect("unplug");
+        assert_eq!(fallback_card(&cards(&root)), Some(0));
+        // Nothing but a loopback: no card to fall back to.
+        std::fs::remove_dir_all(root.join("card0")).expect("unplug");
+        assert_eq!(fallback_card(&cards(&root)), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_pinned_card_that_is_gone_is_repaired_to_the_jack() {
+        let root = scratch("repair-default");
+        card_dir(&root, 0, "Headphones", false);
+        card_dir(&root, 2, "BTR5", true);
+        card_dir(&root, 3, "Loopback", false);
+        let conf = root.join("asound.conf");
+        std::fs::write(&conf, asound_conf(2)).expect("conf");
+        // The DAC is still there: the pin is right, nothing changes.
+        assert_eq!(repair_default(&root, &conf), None);
+
+        // It drops off the bus: the jack takes over, and the file follows.
+        std::fs::remove_dir_all(root.join("card2")).expect("unplug");
+        assert_eq!(repair_default(&root, &conf), Some(0));
+        let text = std::fs::read_to_string(&conf).expect("conf");
+        assert_eq!(pinned_card(&text), Some(0));
+        // Second call is a no-op, not a rewrite loop.
+        assert_eq!(repair_default(&root, &conf), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_foreign_or_absent_asound_conf_is_handled() {
+        let root = scratch("foreign-default");
+        card_dir(&root, 0, "Headphones", false);
+        let conf = root.join("asound.conf");
+        // Someone's own routing is not a stale pin: leave it.
+        let own = "pcm.!default { type plug\n  slave.pcm \"hw:0,0\" }\n";
+        std::fs::write(&conf, own).expect("conf");
+        assert_eq!(repair_default(&root, &conf), None);
+        assert_eq!(std::fs::read_to_string(&conf).expect("conf"), own);
+
+        // No config at all is ours to write.
+        std::fs::remove_file(&conf).expect("drop conf");
+        assert_eq!(repair_default(&root, &conf), Some(0));
+        assert_eq!(
+            pinned_card(&std::fs::read_to_string(&conf).expect("conf")),
+            Some(0)
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

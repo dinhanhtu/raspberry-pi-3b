@@ -101,7 +101,7 @@ mod tests {
             auth: None,
             public_host: None,
             airplay_device: "hw:Loopback,1,0".into(),
-            bt_sink: None,
+            bt_sinks: Vec::new(),
         }
     }
 

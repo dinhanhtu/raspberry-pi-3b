@@ -29,6 +29,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::host::audio::repair_default;
 use crate::host::shape;
 
 const CHUNK: usize = 8_192;
@@ -50,6 +51,12 @@ const STALL: Duration = Duration::from_secs(3);
 const STAGE_GRACE: Duration = Duration::from_millis(250);
 /// Time BlueALSA gets to take the A2DP transport back after MPD stops.
 const BT_GRACE: Duration = Duration::from_millis(400);
+/// A player whose device will not open exits straight away; re-spawning it on
+/// every frame would fork ten processes a second, so a dead sink waits this
+/// long before it is tried again.
+const REOPEN: Duration = Duration::from_secs(2);
+/// One `default` repair every this often, however many sinks are failing.
+const REPAIR_GAP: Duration = Duration::from_secs(2);
 
 /// What the router needs to take the outputs over.
 #[derive(Clone, Debug)]
@@ -57,10 +64,18 @@ pub struct Route {
     /// Loopback capture end (`hw:Loopback,1,0`); the receiver writes the
     /// matching playback end.
     pub capture: String,
-    /// BlueALSA A2DP device, or `None` for wired-only.
-    pub bt: Option<String>,
+    /// BlueALSA A2DP devices, in order; empty is wired-only. Each entry may
+    /// carry a `label@` prefix that only names it in the panel.
+    pub bt: Vec<String>,
     pub mpd_host: String,
     pub mpd_port: u16,
+}
+
+/// One Bluetooth sink as the panel shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BtLink {
+    pub label: String,
+    pub live: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,7 +83,7 @@ pub struct Status {
     pub running: bool,
     pub streaming: bool,
     pub wired: bool,
-    pub bt: bool,
+    pub bt: Vec<BtLink>,
     pub frames: u64,
     pub error: Option<String>,
 }
@@ -79,7 +94,7 @@ impl Status {
             running: false,
             streaming: false,
             wired: false,
-            bt: false,
+            bt: Vec::new(),
             frames: 0,
             error: None,
         }
@@ -89,9 +104,12 @@ impl Status {
 struct Inner {
     streaming: AtomicBool,
     wired: AtomicBool,
-    bt: AtomicBool,
+    /// One flag per configured Bluetooth sink, in `Route::bt` order.
+    bt: Vec<AtomicBool>,
+    labels: Vec<String>,
     frames: AtomicU64,
     error: Mutex<Option<String>>,
+    repaired: Mutex<Option<Instant>>,
 }
 
 static INNER: OnceLock<Arc<Inner>> = OnceLock::new();
@@ -104,7 +122,15 @@ pub fn status() -> Status {
         running: true,
         streaming: inner.streaming.load(Ordering::Relaxed),
         wired: inner.wired.load(Ordering::Relaxed),
-        bt: inner.bt.load(Ordering::Relaxed),
+        bt: inner
+            .labels
+            .iter()
+            .zip(&inner.bt)
+            .map(|(label, live)| BtLink {
+                label: label.clone(),
+                live: live.load(Ordering::Relaxed),
+            })
+            .collect(),
         frames: inner.frames.load(Ordering::Relaxed),
         error: inner.error.lock().expect("airplay error lock").clone(),
     }
@@ -119,9 +145,11 @@ pub fn start(route: Route) {
     let inner = Arc::new(Inner {
         streaming: AtomicBool::new(false),
         wired: AtomicBool::new(false),
-        bt: AtomicBool::new(false),
+        bt: route.bt.iter().map(|_| AtomicBool::new(false)).collect(),
+        labels: route.bt.iter().map(|entry| label(entry)).collect(),
         frames: AtomicU64::new(0),
         error: Mutex::new(None),
+        repaired: Mutex::new(None),
     });
     let _ = INNER.set(inner.clone());
     thread::Builder::new()
@@ -132,6 +160,18 @@ pub fn start(route: Route) {
 
 fn record(inner: &Inner, error: Option<String>) {
     *inner.error.lock().expect("airplay error lock") = error;
+}
+
+/// Re-pin ALSA "default" when the card it names is gone, at most once every
+/// `REPAIR_GAP` — every sink that cannot open calls this, and a repair that
+/// keeps failing must not write the file ten times a second.
+fn try_repair(inner: &Inner) -> Option<u32> {
+    let mut last = inner.repaired.lock().expect("repair lock");
+    if last.is_some_and(|at: Instant| at.elapsed() < REPAIR_GAP) {
+        return None;
+    }
+    *last = Some(Instant::now());
+    repair_default(Path::new("/proc/asound"), Path::new("/etc/asound.conf"))
 }
 
 fn run(inner: Arc<Inner>, route: Route) {
@@ -162,7 +202,7 @@ fn session(inner: &Inner, route: &Route, capture: &mut Child) {
     let mut carry: Vec<u8> = Vec::with_capacity(shape::FRAME);
     let mut ring = shape::Ring::default();
     let mut wired = Sink::new("default");
-    let mut bt = route.bt.clone().map(|device| Sink::new(&device));
+    let mut bt: Vec<Sink> = route.bt.iter().map(|entry| Sink::new(device_of(entry))).collect();
     let mut applied = usize::MAX;
     let mut primed = false;
     let mut last_read = Instant::now();
@@ -170,11 +210,11 @@ fn session(inner: &Inner, route: &Route, capture: &mut Child) {
     loop {
         // A sink that stopped taking frames must not be left holding the card.
         wired.poll(&inner.wired, inner);
-        if let Some(sink) = bt.as_mut() {
-            sink.poll(&inner.bt, inner);
+        for (sink, live) in bt.iter_mut().zip(&inner.bt) {
+            sink.poll(live, inner);
         }
         if inner.streaming.load(Ordering::Relaxed) && (!sender_active() || last_read.elapsed() > NO_DATA) {
-            end(&mut wired, bt.as_mut(), inner);
+            end(&mut wired, &mut bt, inner);
             ring = shape::Ring::default();
             applied = usize::MAX;
             primed = false;
@@ -226,8 +266,8 @@ fn session(inner: &Inner, route: &Route, capture: &mut Child) {
         let mut levelled = ready.clone();
         shape::gain(&mut levelled, shape.level);
         wired.feed(&levelled, &inner.wired, inner);
-        if let Some(sink) = bt.as_mut() {
-            sink.feed(&ready, &inner.bt, inner);
+        for (sink, live) in bt.iter_mut().zip(&inner.bt) {
+            sink.feed(&ready, live, inner);
         }
     }
 }
@@ -241,6 +281,8 @@ struct Sink {
     child: Option<Child>,
     pending: Vec<u8>,
     progressed: Instant,
+    /// Earliest next attempt after the player died (its device would not open).
+    next_open: Instant,
 }
 
 impl Sink {
@@ -250,6 +292,7 @@ impl Sink {
             child: None,
             pending: Vec::with_capacity(MAX_PENDING),
             progressed: Instant::now(),
+            next_open: Instant::now(),
         }
     }
 
@@ -308,16 +351,35 @@ impl Sink {
     fn ensure(&mut self, inner: &Inner) -> Option<&mut Child> {
         if let Some(running) = self.child.as_mut() {
             if matches!(running.try_wait(), Ok(Some(_)) | Err(_)) {
-                self.child = None;
+                // `aplay` execs fine and only then fails to open the device, so
+                // a spawn that "succeeded" says nothing; its exit is the signal.
+                stop(&mut self.child);
+                self.pending.clear();
+                self.next_open = Instant::now() + REOPEN;
+                if self.device == "default" {
+                    // A pinned card that vanished silences every player at
+                    // once; re-pin it and retry immediately.
+                    match try_repair(inner) {
+                        Some(card) => {
+                            record(inner, Some(format!("default re-pinned to card {card}")));
+                            self.next_open = Instant::now();
+                        }
+                        None => record(inner, Some(format!("{}: cannot open", self.device))),
+                    }
+                }
             }
         }
         if self.child.is_none() {
+            if Instant::now() < self.next_open {
+                return None;
+            }
             match spawn_player(&self.device) {
                 Ok(spawned) => {
                     non_blocking(spawned.stdin.as_ref());
                     self.child = Some(spawned);
                 }
                 Err(err) => {
+                    self.next_open = Instant::now() + REOPEN;
                     record(inner, Some(format!("{}: {err}", self.device)));
                     return None;
                 }
@@ -330,19 +392,24 @@ impl Sink {
         stop(&mut self.child);
         self.pending.clear();
         self.progressed = Instant::now();
+        // A new session opens at once; the backoff only spaces out retries
+        // inside one session.
+        self.next_open = Instant::now();
         live.store(false, Ordering::Relaxed);
     }
 }
 
-/// Give both devices back when AirPlay goes quiet.
-fn end(wired: &mut Sink, bt: Option<&mut Sink>, inner: &Inner) {
+/// Give every device back when AirPlay goes quiet.
+fn end(wired: &mut Sink, bt: &mut [Sink], inner: &Inner) {
     wired.close(&inner.wired);
-    if let Some(sink) = bt {
-        sink.close(&inner.bt);
+    for (sink, live) in bt.iter_mut().zip(&inner.bt) {
+        sink.close(live);
     }
     inner.streaming.store(false, Ordering::Relaxed);
     inner.wired.store(false, Ordering::Relaxed);
-    inner.bt.store(false, Ordering::Relaxed);
+    for live in &inner.bt {
+        live.store(false, Ordering::Relaxed);
+    }
 }
 
 fn stop(child: &mut Option<Child>) {
@@ -434,6 +501,30 @@ fn sender_active() -> bool {
 /// after a receiver restart) means the outputs belong to MPD.
 fn state_at(path: &Path) -> bool {
     std::fs::read_to_string(path).is_ok_and(|text| text.trim() == "1")
+}
+
+/// The panel's name for a sink entry: an explicit `label@` prefix, else the
+/// BlueALSA device's MAC, else the device string itself.
+fn label(entry: &str) -> String {
+    if let Some((name, _)) = entry.split_once('@') {
+        return name.trim().to_string();
+    }
+    if let Some(mac) = entry
+        .split("DEV=")
+        .nth(1)
+        .and_then(|rest| rest.split(',').next())
+    {
+        return mac.trim().to_string();
+    }
+    entry.to_string()
+}
+
+/// The ALSA device behind a sink entry: everything after `label@`.
+fn device_of(entry: &str) -> &str {
+    match entry.split_once('@') {
+        Some((_, device)) => device,
+        None => entry,
+    }
 }
 
 fn spawn_capture(device: &str) -> std::io::Result<Child> {
@@ -539,6 +630,33 @@ mod tests {
         // A chunk wider than the window keeps only its tail.
         assert_eq!(push_capped(&mut pending, &[9u8; 20], 8), 5);
         assert_eq!(pending, vec![9u8; 8]);
+    }
+
+    #[test]
+    fn a_sink_entry_carries_an_optional_label() {
+        let hoco = "bluealsa:DEV=F6:40:D0:A0:46:10,PROFILE=a2dp";
+        assert_eq!(label(hoco), "F6:40:D0:A0:46:10");
+        assert_eq!(label(&format!("HOCO@{hoco}")), "HOCO");
+        assert_eq!(label("default"), "default");
+        assert_eq!(device_of(hoco), hoco);
+        assert_eq!(device_of(&format!("HOCO@{hoco}")), hoco);
+    }
+
+    #[test]
+    fn status_lists_every_configured_sink() {
+        let status = Status {
+            running: true,
+            streaming: false,
+            wired: false,
+            bt: vec![
+                BtLink { label: "HOCO".into(), live: true },
+                BtLink { label: "BTR5".into(), live: false },
+            ],
+            frames: 0,
+            error: None,
+        };
+        assert_eq!(status.bt.len(), 2);
+        assert!(status.bt[0].live);
     }
 
     #[test]

@@ -231,9 +231,44 @@ ends, both go back to MPD. A sink never blocks the router — each keeps at most
 100 ms of frames and a stalled Bluetooth link drops its own frames (and is
 re-opened) instead of freezing the wired speakers.
 
-`PI_BT_SINK` picks the speaker (default: the HOCO HC35 that
-`scripts/pi-bt-output.sh` gives MPD); set it empty for wired-only AirPlay.
+`PI_BT_SINK` lists the speakers — `;`-separated, because a BlueALSA device
+string has commas of its own — defaulting to the HOCO HC35 that
+`scripts/pi-bt-output.sh` gives MPD; set it empty for wired-only AirPlay. Each
+entry may carry a panel label:
+
+```bash
+# /etc/pi-dash.env
+PI_BT_SINK="HOCO@bluealsa:DEV=F6:40:D0:A0:46:10,PROFILE=a2dp;BTR5@bluealsa:DEV=00:11:22:33:44:55,PROFILE=a2dp"
+```
+
+Every speaker is its own `aplay` with its own bounded queue, so a speaker that
+stalls or is switched off costs only its own frames. The panel lists one badge
+per configured speaker, live or not. A speaker has to be connected
+(`bluealsa-cli list-pcms` shows its `/a2dpsrc/sink`) before the router can open
+it; a sink that will not open waits two seconds before the next attempt, so a
+dead device is not re-forked on every frame and is picked up on its own once
+it appears.
+
 `PI_AIRPLAY_DEVICE` overrides the capture device (`hw:Loopback,1,0`).
+
+### A card output that disappears
+
+A USB DAC can leave the bus at any time — unplugged, switched off, or a
+brown-out (`vcgencmd get_throttled` bit 0). `default` then names a card index
+that no longer exists and *every* player fails with `cannot get card index`.
+pi-dash re-pins `default` to the jack in three places, writing the same
+`/etc/asound.conf` the Card output buttons write:
+
+| when | where |
+|---|---|
+| at startup, before the delay stage opens the card | `main.rs` |
+| whenever the delay stage cannot open the device | `shape.rs` |
+| whenever an AirPlay sink cannot open `default` | `airplay.rs` |
+
+Only the dashboard's own config (one `slave.pcm "hw:N,0"`) or a missing one is
+rewritten; a hand-written `asound.conf` is left alone, and the repair is a no-op
+while the pinned card exists. A DAC that comes back is not re-pinned
+automatically — press its button on the Card output row.
 
 ## Partition layout
 

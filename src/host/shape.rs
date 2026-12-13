@@ -38,6 +38,9 @@ const CHUNK: usize = 8_192;
 /// Silence this long ends the device lifetime: the player process is stopped
 /// so the card is free for AirPlay, a Bluetooth sink or another player.
 const IDLE_RELEASE: Duration = Duration::from_millis(1_500);
+/// One "default" repair every this often, so a device that stays broken is not
+/// re-pinned on every chunk.
+const REPAIR_GAP: Duration = Duration::from_secs(2);
 
 /// The two live knobs. `level` is a percentage of the incoming samples, so 100
 /// is a bit-exact passthrough.
@@ -166,6 +169,9 @@ struct Inner {
     /// re-opened; the thread drops its `aplay` and starts a new one.
     generation: AtomicU64,
     ready: AtomicBool,
+    /// Last time "default" was re-pinned, so a failing device is not repaired
+    /// on every chunk.
+    repaired: Mutex<Option<Instant>>,
 }
 
 static INNER: OnceLock<Arc<Inner>> = OnceLock::new();
@@ -221,6 +227,7 @@ pub fn start(state_file: &Path) -> Shape {
         error: Mutex::new(None),
         generation: AtomicU64::new(0),
         ready: AtomicBool::new(false),
+        repaired: Mutex::new(None),
     });
     let _ = INNER.set(inner.clone());
     thread::Builder::new()
@@ -385,14 +392,35 @@ fn read_frame(file: &File, carry: &mut Vec<u8>) -> Option<Vec<u8>> {
     if out.is_empty() { None } else { Some(out) }
 }
 
+/// Re-pin ALSA "default" when the card it names is gone, at most once every
+/// `REPAIR_GAP`: the DAC can drop off the bus, and `default` then names a card
+/// index no player can open.
+fn try_repair(inner: &Inner) -> Option<u32> {
+    let mut last = inner.repaired.lock().expect("repair lock");
+    if last.is_some_and(|at: Instant| at.elapsed() < REPAIR_GAP) {
+        return None;
+    }
+    *last = Some(Instant::now());
+    crate::host::audio::repair_default(
+        std::path::Path::new("/proc/asound"),
+        std::path::Path::new("/etc/asound.conf"),
+    )
+}
+
 /// The player process, started on the first sample and left running only
 /// while audio flows through it.
 fn ensure_aplay<'a>(child: &'a mut Option<Child>, inner: &Inner) -> Option<&'a mut Child> {
     if let Some(running) = child.as_mut() {
         // A player that exited (card busy, DAC replugged) is replaced rather
-        // than written to: its stdin would fail on every pass otherwise.
+        // than written to: its stdin would fail on every pass otherwise. A
+        // pinned card that left the bus is repaired here — `aplay` execs fine
+        // and only then fails to open, so its exit is the only signal.
         if matches!(running.try_wait(), Ok(Some(_)) | Err(_)) {
             stop_aplay(child);
+            match try_repair(inner) {
+                Some(card) => record(inner, Some(format!("default re-pinned to card {card}"))),
+                None => record(inner, Some("aplay: device would not open".into())),
+            }
         }
     }
     if child.is_none() {
@@ -402,6 +430,25 @@ fn ensure_aplay<'a>(child: &'a mut Option<Child>, inner: &Inner) -> Option<&'a m
                 *child = Some(spawned);
             }
             Err(err) => {
+                // The DAC can disappear while the stage holds it (USB
+                // brown-out). Re-pin "default" once, then retry rather than
+                // reporting a device the Pi can no longer open.
+                if let Some(card) = crate::host::audio::repair_default(
+                    std::path::Path::new("/proc/asound"),
+                    std::path::Path::new("/etc/asound.conf"),
+                ) {
+                    match spawn_aplay() {
+                        Ok(spawned) => {
+                            record(inner, Some(format!("default re-pinned to card {card}")));
+                            *child = Some(spawned);
+                            return child.as_mut();
+                        }
+                        Err(_) => {
+                            record(inner, Some(format!("aplay: {err}")));
+                            return None;
+                        }
+                    }
+                }
                 record(inner, Some(format!("aplay: {err}")));
                 return None;
             }
