@@ -61,7 +61,9 @@ sudo install -m 0644 /tmp/pi-dash.service /etc/systemd/system/pi-dash.service
 # The Python server this replaces; it would fight for port 8080.
 sudo systemctl disable --now pi-dashboard.service 2>/dev/null || true
 sudo systemctl daemon-reload
-sudo systemctl enable --now pi-dash.service
+# enable --now would leave an already-running old binary in place.
+sudo systemctl enable pi-dash.service
+sudo systemctl restart pi-dash.service
 rm -f /tmp/pi-dash.new /tmp/pi-dash.service
 sleep 1
 systemctl is-active pi-dash.service
