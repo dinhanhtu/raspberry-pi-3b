@@ -22,15 +22,15 @@ use dioxus::server::FullstackState;
 /// added by dioxus afterwards; anything here wins because it is a route, not the
 /// SSR fallback.
 pub fn routes() -> Router<FullstackState> {
-    let router = Router::new()
+    Router::new()
         .route("/style.css", get(style))
         .route("/manifest.webmanifest", get(manifest))
         .route("/icon-192.png", get(icon_192))
         .route("/icon-512.png", get(icon_512))
         .route("/icon-maskable.png", get(icon_maskable))
         .route("/dx/{*path}", get(bundled))
-        .merge(super::act::routes());
-    router
+        .merge(super::act::routes())
+        .merge(super::media::routes())
 }
 
 /// Wrap the finished server - dioxus's pages and server functions included - in
@@ -97,7 +97,7 @@ fn unauthorized() -> Response {
         .expect("response")
 }
 
-fn reply(content_type: &str, cache: &str, body: impl Into<Body>) -> Response {
+pub(super) fn reply(content_type: &str, cache: &str, body: impl Into<Body>) -> Response {
     Response::builder()
         .status(StatusCode::OK)
         .header("content-type", content_type)

@@ -1,40 +1,14 @@
-// GET /art — the current track's embedded cover, or a drawn placeholder.
+// GET /art - the current track's embedded cover, or a drawn placeholder.
 //
 // Bytes, not a view: album art inside the page HTML would be base64 in every
-// poll reply and would defeat the browser cache.
+// poll reply and would defeat the browser cache. The sniff and the placeholder
+// are shared with the dioxus front-end in `crate::media`.
 
 use topcoat::Result;
 use topcoat::context::Cx;
 use topcoat::router::{response::Response, route};
 
 use super::respond;
-
-const PLACEHOLDER: &str = concat!(
-    r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96">"##,
-    r##"<rect width="96" height="96" rx="14" fill="#1b222b"/>"##,
-    r##"<path d="M38 62V34l26-6v28" fill="none" stroke="#3d84f7" stroke-width="4" stroke-linecap="round"/>"##,
-    r##"<circle cx="32" cy="64" r="7" fill="#3d84f7"/><circle cx="58" cy="58" r="7" fill="#3d84f7"/>"##,
-    r##"</svg>"##
-);
-
-/// Embedded art carries no extension; the first bytes name the type.
-pub fn sniff(data: &[u8]) -> &'static str {
-    if data.starts_with(&[0xFF, 0xD8, 0xFF]) {
-        "image/jpeg"
-    } else if data.starts_with(&[0x89, b'P', b'N', b'G']) {
-        "image/png"
-    } else if data.starts_with(b"RIFF") && data.get(8..12) == Some(b"WEBP") {
-        "image/webp"
-    } else if data.starts_with(b"GIF8") {
-        "image/gif"
-    } else {
-        "application/octet-stream"
-    }
-}
-
-pub fn placeholder() -> Response {
-    respond::bytes("image/svg+xml", PLACEHOLDER.as_bytes().to_vec())
-}
 
 #[route(GET)]
 async fn art(cx: &Cx) -> Result<Response> {
@@ -63,24 +37,16 @@ async fn art(cx: &Cx) -> Result<Response> {
         .flatten();
     Ok(match art {
         Some(data) if !data.is_empty() => {
-            let content_type = sniff(&data);
+            let content_type = crate::media::sniff(&data);
             respond::bytes(content_type, data)
         }
         _ => placeholder(),
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sniffing_reads_magic_bytes() {
-        assert_eq!(sniff(&[0xFF, 0xD8, 0xFF, 0xE0]), "image/jpeg");
-        assert_eq!(sniff(&[0x89, b'P', b'N', b'G', 0x0D]), "image/png");
-        assert_eq!(sniff(b"RIFF\0\0\0\0WEBPVP8 "), "image/webp");
-        assert_eq!(sniff(b"GIF89a"), "image/gif");
-        assert_eq!(sniff(b"xyz"), "application/octet-stream");
-        assert_eq!(sniff(b""), "application/octet-stream");
-    }
+fn placeholder() -> Response {
+    respond::bytes(
+        "image/svg+xml",
+        crate::media::PLACEHOLDER.as_bytes().to_vec(),
+    )
 }

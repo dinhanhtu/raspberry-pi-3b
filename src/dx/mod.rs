@@ -31,6 +31,8 @@ pub mod bundle;
 #[cfg(feature = "server")]
 mod entry;
 #[cfg(feature = "server")]
+pub mod media;
+#[cfg(feature = "server")]
 mod plumbing;
 #[cfg(feature = "server")]
 pub mod table {

@@ -22,6 +22,8 @@ mod hash;
 #[cfg(any(feature = "topcoat", feature = "server"))]
 mod host;
 mod manifest;
+#[cfg(any(feature = "topcoat", feature = "server"))]
+mod media;
 mod model;
 #[cfg(any(feature = "topcoat", feature = "server"))]
 mod mpd;
