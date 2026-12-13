@@ -4,7 +4,7 @@ Flash the card, then run the box:
 
 | path | purpose |
 |---|---|
-| `scripts/pi-sd-setup.sh` | Flash Pi OS Lite, configure WiFi / SSH / minidlna / Samba / MPD / Tailscale, install the dashboard |
+| `scripts/pi-sd-setup.sh` | Flash Pi OS Lite, configure WiFi / SSH / minidlna / Samba / MPD / Tailscale / AirPlay / Bluetooth, install the dashboard |
 | `scripts/pi-dlna-playlist.sh` | Rebuild `~/Music/pi-dlna.m3u8` from the live minidlna library |
 | `scripts/lan-scan.sh` | Inventory the LAN by ARP; `--pi` hunts for this Pi |
 | `scripts/agent-notify.sh` | Desktop notify helper (used by other agents too) |
@@ -51,6 +51,8 @@ sudo tailscale up          # authenticate
 # minidlna:  http://raspberrypi.local:8200
 # MPD:       raspberrypi.local:6600  (UPnP renderer: "RaspberryPi Player")
 # NAS:       smb://raspberrypi.local/music
+# AirPlay:   pick "RaspberryPi AirPlay" on the iPhone/iPad (shairport-sync)
+# Bluetooth: pair from the dashboard's Bluetooth tab (bluetooth.service)
 # Dashboard: http://raspberrypi.local:8080
 ```
 

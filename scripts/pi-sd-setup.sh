@@ -412,6 +412,24 @@ write_files:
     ownqueue = 1
     openhome = 1
     checkcontentformat = 0
+- path: /etc/shairport-sync.conf
+  permissions: '0644'
+  content: |
+    // The Pi as an AirPlay speaker. mDNS advert is what an iPhone or iPad lists,
+    // so the name here is the name in the AirPlay menu; audio goes to ALSA
+    // "default", which /opt/alsa-pick-output.sh points at the USB DAC when one
+    // is plugged in and at the analog jack when not.
+    general =
+    {
+        name = "RaspberryPi AirPlay";
+        output_backend = "alsa";
+    };
+    alsa =
+    {
+        output_device = "default";
+        mixer_device = "default";
+        mixer_control_name = "PCM";
+    };
 - path: /opt/alsa-pick-output.sh
   permissions: '0755'
   content: |
@@ -492,9 +510,11 @@ $(sed 's/^/    /' "$UNIT_SRC")
     # NOT in this list: it is absent from the Debian/Raspbian archive, and
     # apt-get install fails atomically — one unlocatable package used to abort
     # this whole command, and with `set -e` that silently killed every step
-    # below it (no mpd, no samba, no asound.conf, no dashboard).
+    # below it (no mpd, no samba, no asound.conf, no dashboard). shairport-sync
+    # is in the archive (4.3.7 on trixie) — it is what makes an iPhone or iPad
+    # list the Pi as an AirPlay speaker.
     apt-get install -y -o Dpkg::Options::=--force-confold \
-        minidlna samba curl mpd mpc alsa-utils python3 bluez
+        minidlna samba curl mpd mpc alsa-utils python3 bluez shairport-sync
 
     # Optional UPnP renderer. Without it the Pi still serves DLNA and plays via
     # MPD; it just cannot be *targeted* by a control point. Never fatal.
@@ -518,8 +538,12 @@ $(sed 's/^/    /' "$UNIT_SRC")
     curl -fsSL https://tailscale.com/install.sh | sh
     # Set Samba password for user
     echo -e "${PI_PASS}\n${PI_PASS}" | smbpasswd -a -s ${PI_USER}
-    # Enable services
-    systemctl enable --now minidlna smbd nmbd tailscaled
+    # Enable services. bluetooth is what a speaker/headphone pairs through; it
+    # ships disabled in Pi OS Lite even with bluez present.
+    systemctl enable --now minidlna smbd nmbd tailscaled bluetooth
+    # AirPlay audio goes to ALSA "default", which alsa-pick-output points at the
+    # USB DAC (or the jack) above — same output MPD and upmpdcli use.
+    systemctl enable --now shairport-sync
     # alsa-pick-output must run before mpd so "default" points at the DAC.
     systemctl enable alsa-pick-output
     systemctl start alsa-pick-output || true
@@ -536,6 +560,7 @@ $(sed 's/^/    /' "$UNIT_SRC")
     echo "minidlna: http://\$(hostname).local:8200"
     echo "NAS: smb://\$(hostname).local/music"
     echo "MPD: \$(hostname).local:6600  |  renderer: 'RaspberryPi Player'"
+    echo "AirPlay: pick 'RaspberryPi AirPlay' on the iPhone/iPad"
     echo "Dashboard: http://\$(hostname).local:8080"
 
 runcmd:
@@ -584,6 +609,7 @@ echo "After boot (~3-5 min for first-time setup):"
 echo "  1. SSH in: ssh ${PI_USER}@${PI_HOSTNAME}.local"
 echo "  2. Authenticate Tailscale: sudo tailscale up"
 echo "  3. minidlna status: http://${PI_HOSTNAME}.local:8200"
+echo "     AirPlay: \"RaspberryPi AirPlay\" in the iPhone/iPad AirPlay menu"
 echo "  4. NAS access: smb://${PI_HOSTNAME}.local/music"
 echo "  5. Connect foobar2000/VLC via UPnP — 'RaspberryPi Music'"
 echo "  6. Dashboard: http://${PI_HOSTNAME}.local:8080"
