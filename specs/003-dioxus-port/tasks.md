@@ -1,0 +1,174 @@
+---
+artifact: tasks
+feature: 003-dioxus-port
+feat_code: DIOX
+status: draft
+spec_version: 1
+created: 2026-12-14
+updated: 2026-12-14
+pipeline_version: 1.0.10
+model: unknown
+---
+# Tasks: Dioxus client for the dashboard
+
+**Input**: `specs/003-dioxus-port/{spec.md,plan.md,research.md,contracts/internal.md,testcases.json}`
+
+**Prerequisites**: plan.md (required), contracts/internal.md (required for every `[CT:*]` task), spec.md
+
+**Organization**: phases follow the user stories; US5 (one static binary) gates the deploy, US2 is the
+bulk of the port and is split per page group. Every task names the files it touches, and a file over
+200 lines is a split signal.
+
+**Progress (recorded findings)**:
+
+- The current front-end is `src/app/**` (~3.4k lines of `topcoat`), the host layer is `src/host/**`
+  (5.4k lines, 125 tests, framework-free) and it does not move.
+- `deploy/deploy.sh` already cross-compiles one static armv7-musl binary with `zig cc`; the port keeps
+  that path and adds the wasm artefact in front of it.
+- The two reported defects (a poll reverting a held control, a page reload on `Set`) are reproduced
+  by the existing build; the fix is structural, not a patch.
+
+## Reuse Table
+
+| Element | Decision | Target (inventory id) | Justification (required for NEW) |
+|---------|----------|------------------------|-----------------------------------|
+| host layer (`system`, `audio`, `library`, `bluetooth`, `wifi`, `calib`, `airplay`, `mpd`) | REUSE | `host_layer@src/host/` | framework-free, 125 tests; FR-002 forbids changes |
+| `exec`/`config` helpers | REUSE | `exec@src/exec.rs`, `config@src/config.rs` | same argv/timeout and env contract |
+| design tokens, icons, manifest | REUSE | `style@assets/style.css`, `icons@assets/icon-*.png` | FR-014, design must not change |
+| asset URL hashing | EXTEND | `assets_url@src/app/assets.rs` | same `?v=<hash>` rule, now over `include_bytes!` incl. the wasm |
+| `/act/*` form-post semantics | EXTEND | `act_routes@src/app/act/` | same paths and 303 answers (CT-002), validated per contract |
+| MPD stub for tests | REUSE | `mpd_stub@src/host/mpd/stub.rs` | both surfaces test against it |
+| systemd unit + `deploy.sh` cross-build | REUSE | `unit@deploy/pi-dash.service`, `deploy@deploy/deploy.sh` | unchanged rollout, one extra build step |
+| `Draft<T>` control state | NEW | — | no existing client state can outlive a refresh |
+| panel poll hook (`live.rs`) | NEW | — | replaces `assets/live.js`; visibility pause and last-good value are new rules |
+| wasm recorder (`recorder.rs`) | NEW | — | replaces `assets/calibrate.js`; `web-sys` has no prior use here |
+| `build.rs` bundle staging | NEW | — | nothing embeds a wasm bundle today |
+
+## Phase 1: Setup (Shared Infrastructure)
+
+**Purpose**: declare the two targets, teach the build to embed the client bundle, and record what
+"parity" means before anything moves.
+
+- [ ] RPI-DIOX-INFRA-001 [US5] Add the `dioxus`/`web`/`server` features and deps to `Cargo.toml`, keeping `topcoat` default until the port lands; pin `dioxus = "=0.7.10"` and take `axum` from the resolved lock (~10m, ~12k tok, human ~1h)
+- [ ] RPI-DIOX-INFRA-002 [P] [US5] Build glue for the client bundle: `scripts/build-wasm.sh` (`cargo build --target wasm32-unknown-unknown --features web` + `wasm-bindgen --target web`), `build.rs` that embeds `target/wasm-bindgen/` bytes and substitutes empty placeholders for a host-only build, and `src/app/assets.rs` hashing each embedded asset into `?v=<sha8>` (~20m, ~18k tok, human ~2.5h)
+- [ ] RPI-DIOX-INFRA-003 [P] [US2] Capture parity fixtures from the current topcoat build into `specs/003-dioxus-port/parity/<page>.json`: form action paths, field names, headings, labels, `data-*`-free assertions, one file per page (~10m, ~8k tok, human ~1h)
+
+**Phase estimate**: ~3 tasks, ~13m AI time, ~38k tokens, human ~4.5h
+
+---
+
+## Phase 2: Foundational (Blocking Prerequisites)
+
+**Purpose**: the shell, the two action surfaces and the page routes. Nothing in Phase 3+ can be
+verified before these exist.
+
+**⚠️ CRITICAL**: no panel task starts before Phase 2 is green.
+
+- [ ] RPI-DIOX-BE-001 [CT:RPI-DIOX-CT-002] `src/app/act/mod.rs`: the 31 `POST /act/<panel>/<action>` routes, parsing form fields, calling the host layer and answering `303 /<page>?ok=<msg>` or `?err=<msg>`; a stub host layer (`src/app/act/stub.rs` behind `cfg(test)`) drives the tests (~25m, ~28k tok, human ~3.5h)
+- [ ] RPI-DIOX-BE-002 [CT:RPI-DIOX-CT-001] `src/app/data.rs`: the `#[server]` read functions (`player`, `queue`, `library`, `browse`, `bluetooth`, `wifi`, `system`, `audio`, `calibrate`) and their result structs, plus `src/app/reply.rs` for the ok/error envelope (~18m, ~20k tok, human ~2.5h)
+- [ ] RPI-DIOX-BE-003 [CT:RPI-DIOX-CT-003] `src/app/routes.rs`: the page routes `/`, `/library`, `/browse`, `/bluetooth`, `/wifi`, `/system`, `/calibrate`, the artwork and `chirps.wav` passthroughs, the PWA manifest/icon and the Basic-auth layer over every route including `/assets/*` (~15m, ~16k tok, human ~2h)
+- [ ] RPI-DIOX-FE-001 [US2] `src/app/shell.rs`: sidebar above 900 px, bottom tab bar below it, the design tokens moved to `src/app/style/` unchanged, the insecure-origin banner, and the `data-live`-free layout the panel components mount into (~15m, ~16k tok, human ~2h)
+- [ ] RPI-DIOX-QA-001 [P] [CT:RPI-DIOX-CT-001..003] assert both surfaces against the fixtures: every action path answers 303 and never navigates a page, every page route renders its panel, the auth matrix holds on both hosts (~12m, ~12k tok, human ~1.5h)
+
+**Phase estimate**: ~5 tasks, ~17m AI time, ~92k tokens, human ~11.5h
+
+---
+
+## Phase 3: US2 - the player page (Priority: P1)
+
+**Goal**: `/` is the most-used page; it proves the port.
+
+- [ ] RPI-DIOX-FE-002 [US2] [CT:RPI-DIOX-CT-003] `src/app/panels/player.rs`: artwork with the `(uri, art)`-keyed refetch so a volume change never re-requests the image, title/artist/album/progress, and the seek row (~15m, ~18k tok, human ~2h)
+- [ ] RPI-DIOX-FE-003 [US2] `src/app/panels/player_controls.rs`: play/pause, next/prev, shuffle/repeat, MPD volume, the in-place "Now playing" swap and the queue list with its add/remove (~15m, ~18k tok, human ~2h)
+- [ ] RPI-DIOX-QA-002 [US2] [CT:RPI-DIOX-CT-002] parity test for `/` against `parity/player.json`, and a network-log test proving a volume change sends one action request and no `/art` request (~10m, ~10k tok, human ~1h)
+
+**Phase estimate**: ~3 tasks, ~13m AI time, ~46k tokens, human ~5h
+
+---
+
+## Phase 4: US1 - a held control keeps its value (Priority: P1)
+
+**Goal**: the reported bug. The value of a control is client state; a poll only updates the
+server's copy.
+
+- [ ] RPI-DIOX-FE-004 [US1] `src/app/controls.rs`: `Draft<T>` (server value + optional unsent draft), the number field that carries `name`, the range without `step`, and `mod tests` proving a poll tick does not clear a draft and that a submitted value clears it (~15m, ~16k tok, human ~2h)
+- [ ] RPI-DIOX-FE-005 [US1] [CT:RPI-DIOX-CT-002] `src/app/panels/audio.rs`: outputs list, per-speaker `delay_ms`/`volume`, the route hold ("Set delay" starts the dance, the panel shows the run), and `Move`/`Stop` as in-place actions (~20m, ~22k tok, human ~3h)
+
+**Phase estimate**: ~2 tasks, ~11m AI time, ~38k tokens, human ~5h
+
+---
+
+## Phase 5: US2 - the remaining pages (Priority: P1)
+
+**Goal**: every page and every action of the current build, in place.
+
+- [ ] RPI-DIOX-FE-006 [P] [US2] `src/app/panels/bluetooth.rs`: adapter state, scan, pair, connect/disconnect, trust, remove, the per-device toggles (~15m, ~18k tok, human ~2h)
+- [ ] RPI-DIOX-FE-007 [P] [US2] `src/app/panels/wifi.rs`: current link, scan list, join with SSID/password, forget (~12m, ~14k tok, human ~1.5h)
+- [ ] RPI-DIOX-FE-008 [P] [US2] `src/app/panels/system.rs`: hostname, uptime, load, memory, disk, temperature, the service toggles, restart/shutdown with their confirm step (~15m, ~16k tok, human ~2h)
+- [ ] RPI-DIOX-FE-009 [P] [US2] `src/app/panels/library.rs` + `src/app/panels/browse.rs`: the minidlna/MPD library listing, the directory browser with its `path` cleaning, and "play this folder" (~18m, ~20k tok, human ~2.5h)
+- [ ] RPI-DIOX-QA-003 [US2] parity tests for `/bluetooth`, `/wifi`, `/system`, `/library`, `/browse` against their fixtures, plus the `/frag/*` 404 assertion (~12m, ~10k tok, human ~1.5h)
+
+**Phase estimate**: ~5 tasks, ~18m AI time, ~78k tokens, human ~9.5h
+
+---
+
+## Phase 6: US3 - the measurement recorder in the client (Priority: P2)
+
+**Goal**: the recorder and the correlation run on the phone, one implementation for both targets.
+
+- [ ] RPI-DIOX-BE-004 [P] [US3] [CT:RPI-DIOX-CT-004] `src/app/act/calibrate.rs`: `POST /act/calibrate/measure` taking `{label, rate, pairs, delta_ms}`, recomputing the median from `pairs`, rejecting a mismatch, and calling the host's `record` (~12m, ~12k tok, human ~1.5h)
+- [ ] RPI-DIOX-FE-010 [P] [US3] `src/app/recorder.rs`: `MediaRecorder` capture, in-bundle decode and downsample to the analysis rate, the named errors for insecure origin / missing constructor / denied permission, and the release of every stream and context on stop (~20m, ~24k tok, human ~3h)
+- [ ] RPI-DIOX-FE-011 [US3] `src/app/panels/calibrate.rs`: start/stop/apply/cancel, the detected pairs and median shown live, tap-anywhere stop, and the `chirps.wav` link (~15m, ~18k tok, human ~2h)
+- [ ] RPI-DIOX-QA-004 [US3] tests for `calib::pairs` on both targets (host + `wasm32`), the empty-take case, and the measure endpoint's median validation (~10m, ~10k tok, human ~1h)
+
+**Phase estimate**: ~4 tasks, ~15m AI time, ~64k tokens, human ~7.5h
+
+---
+
+## Phase 7: US4 - live data without fragments (Priority: P2)
+
+**Goal**: a 2 s poll per visible panel, no navigation, no lost values.
+
+- [ ] RPI-DIOX-FE-012 [US4] [CT:RPI-DIOX-CT-001] `src/app/live.rs`: a poll hook (interval, `document.visibilityState` pause, one in-flight request, failures keeping the last value with a stale marker), wired into each panel (~15m, ~16k tok, human ~2h)
+- [ ] RPI-DIOX-QA-005 [US4] tests for the poll gating: hidden pauses, a failed poll keeps the last value, a slow poll does not stack, and the stale marker clears on recovery (~10m, ~10k tok, human ~1h)
+
+**Phase estimate**: ~2 tasks, ~10m AI time, ~26k tokens, human ~3h
+
+---
+
+## Phase 8: US5 - one static binary, deployed as today (Priority: P1)
+
+**Goal**: the front-end swap and the rollout.
+
+- [ ] RPI-DIOX-INFRA-004 [US5] `deploy/deploy.sh`: build the wasm bundle, then the armv7-musl binary with the bundle embedded, print the compressed bundle size and fail over the 3 MB budget, copy to the Pi, restart the unit and roll back on a failed status check (~20m, ~20k tok, human ~3h)
+- [ ] RPI-DIOX-INFRA-005 [US5] delete the topcoat front-end (`src/app/{act,frag,page,assets}`, the `topcoat` deps, the `index.html`/CSS copies it owns), make the dioxus build the default, and remove every now-dead module and comment (~15m, ~14k tok, human ~2h)
+- [ ] RPI-DIOX-INFRA-006 [US5] verify on the Pi: static ELF32 ARM artifact, unit active, the page-only and asset auth matrix, a phone-sized render of each page, and the bundle gate's number recorded in the task (~15m, ~10k tok, human ~1.5h)
+- [ ] RPI-DIOX-QA-006 [US5] the full gate: `cargo fmt --check`, `clippy -D warnings` on host and wasm32, `cargo test` both targets, the parity suite, and the recorded EC1..EC9 sweep (~15m, ~12k tok, human ~2h)
+
+**Phase estimate**: ~4 tasks, ~17m AI time, ~56k tokens, human ~7.5h
+
+---
+
+## Phase 9: Polish
+
+- [ ] RPI-DIOX-DOC-001 [US5] update `README.md` and `dashboard/README.md` for the two-artefact build, the new code map and the mic/secure-origin caveat; delete the topcoat-specific instructions (~8m, ~6k tok, human ~40m)
+
+**Phase estimate**: ~1 task, ~2m AI time, ~6k tokens, human ~0.7h
+
+---
+
+## Feature total
+
+~29 tasks, ~2h06m AI time, ~444k tokens, human ~59h, plus pipeline overhead (spec/plan/tasks
++45k tokens) and a ×1.3 buffer for the two-target build's first-time friction: **~3h AI,
+~640k tokens**.
+
+## Order and risk
+
+1. Phase 1-2 first: the build glue and the two action surfaces decide whether the rest is cheap.
+2. Phase 8's infrastructure task (INFRA-004) can be written early against a stub panel; it is the
+   one that can strand a deploy, so it lands before the panels are called done.
+3. `topcoat` stays default until INFRA-005, so a broken port never costs the deployed panel.
+4. Riskiest unknowns, in order: `wasm-bindgen` on the pinned toolchain (Phase 1), the armv7 build
+   with dioxus's server stack (Phase 2 BE-003's `main`), Safari's `MediaRecorder` + `AudioContext`
+   on the phone (Phase 6), the artwork refetch keying (Phase 3).

@@ -39,7 +39,6 @@ assert the input's value follows the pointer and the submitted value is the one
 dragged.
 
 **Acceptance Scenarios**:
-
 1. **Given** the audio panel is open, **When** a live refresh arrives while a
    range input is being dragged, **Then** the input keeps the dragged value and
    the rest of the panel updates.
@@ -64,7 +63,6 @@ assert the resulting state; compare each page against the current build's
 markup semantics.
 
 **Acceptance Scenarios**:
-
 1. **Given** the dashboard is running, **When** I request `/`, `/library`,
    `/browse`, `/bluetooth`, `/wifi`, `/system` and `/calibrate`, **Then** each
    returns server-rendered HTML containing that panel's content in the first
@@ -97,7 +95,6 @@ browser, load `/calibrate`, start a run, feed a synthetic recording, and assert
 the posted pairs and the rendered results.
 
 **Acceptance Scenarios**:
-
 1. **Given** a phone on a secure origin, **When** I press `Start` on the measure
    page, **Then** the microphone opens once and the run continues until I press
    `Stop`, with the stream holding the outputs for the whole run.
@@ -123,7 +120,6 @@ exists to delete, while keeping the 2 s freshness the panels have today.
 `/`, and assert the rendered title changes within 2 s with no navigation.
 
 **Acceptance Scenarios**:
-
 1. **Given** `/` is open and MPD advances to the next track, **When** the poll
    interval elapses, **Then** the title/artist/progress update without a reload.
 2. **Given** the tab is hidden, **When** ten poll intervals pass, **Then** no
@@ -147,7 +143,6 @@ by the same script.
 through the LAN address and through the tunnel hostname.
 
 **Acceptance Scenarios**:
-
 1. **Given** a clean checkout, **When** I run `deploy/deploy.sh`, **Then** it
    builds the wasm client, embeds it, cross-compiles the armv7-musl binary, and
    rolls out to the Pi with the unit `active`.

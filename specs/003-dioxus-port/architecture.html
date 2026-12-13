@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<!-- GENERATED from architecture.json by rust-core — do not hand-edit; edit the .json and re-render via the sdd-architecture skill. -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Architecture — pi-dash Dioxus port</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&family=JetBrains+Mono:wght@400;600&display=swap');
+    :root { --ink:#1e293b; --muted:#64748b; --page:#f8fafc; --primary:#A31F24;
+      --ui-bg:#fef2f2; --ui-border:#f87171; --server-bg:#e9f8f3; --server-border:#3c7d6e;
+      --external-bg:#fff7ed; --external-border:#f59e0b; --data-bg:#f0f9ff; --data-border:#38bdf8;
+      --tool-bg:#f0fdf4; --tool-border:#4ade80; --code-bg:#f5f3ff; --code-border:#8b5cf6;
+      --shadow:0 10px 40px -10px rgba(163,31,36,.12); }
+    * { box-sizing:border-box; }
+    body { margin:0; color:var(--ink); background:radial-gradient(circle at top left,rgba(163,31,36,.08),transparent 32rem),linear-gradient(180deg,#fff 0%,var(--page) 100%); font-family:Inter,ui-sans-serif,system-ui,-apple-system,sans-serif; line-height:1.35; }
+    header { max-width:1100px; margin:0 auto; padding:2.5rem 1.5rem 1rem; }
+    header h1 { margin:0; font-size:2rem; font-weight:900; letter-spacing:-.02em; }
+    .gradient-text { background:linear-gradient(135deg,#A31F24 0%,#dc2626 60%,#991b1b 100%); -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent; }
+    header p { margin:.4rem 0 0; color:var(--muted); font-size:.9rem; font-weight:600; }
+    header p code { font-family:'JetBrains Mono',monospace; color:var(--primary); }
+    .level { max-width:1100px; margin:1.25rem auto; background:rgba(255,255,255,.95); border-radius:20px; box-shadow:var(--shadow); padding:2rem 2.25rem; }
+    .level-title { display:flex; align-items:baseline; gap:.6rem; margin:0 0 .25rem; font-size:1.35rem; font-weight:800; }
+    .level-title .num { display:inline-flex; align-items:center; justify-content:center; width:2rem; height:2rem; border-radius:8px; background:rgba(163,31,36,.08); color:var(--primary); font-size:.9rem; font-weight:900; }
+    .level-note { margin:0 0 1.25rem; color:var(--muted); font-size:.85rem; }
+    .empty { color:var(--muted); font-style:italic; font-size:.85rem; }
+    .legend { display:flex; flex-wrap:wrap; gap:8px 16px; max-width:1100px; margin:0 auto 1.5rem; padding:12px 16px; border:1px solid #d7deea; border-radius:12px; background:rgba(255,255,255,.82); }
+    .legend-item { display:inline-flex; align-items:center; gap:7px; color:#435169; font-size:11px; font-weight:650; }
+    .swatch { width:14px; height:14px; border-radius:4px; border:2px solid; flex:0 0 auto; }
+    .boundary { border:2px solid rgba(163,31,36,.22); border-radius:16px; padding:14px; box-shadow:var(--shadow); margin-bottom:1rem; background:rgba(255,255,255,.5); }
+    .boundary.dashed { border-style:dashed; box-shadow:none; }
+    .boundary-title { display:flex; align-items:baseline; justify-content:space-between; gap:10px; margin-bottom:10px; color:#1f3d55; font-size:15px; font-weight:850; }
+    .boundary-title small { color:#577066; font-size:10px; font-weight:750; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:10px; }
+    .card { position:relative; min-height:60px; padding:10px 11px; border:1.5px solid; border-radius:9px; overflow:hidden; }
+    .card::before { content:""; position:absolute; inset:0 auto 0 0; width:5px; background:currentColor; opacity:.75; }
+    .card-id { display:block; margin-bottom:3px; color:rgba(36,48,65,.58); font-size:9px; font-weight:900; letter-spacing:.05em; text-transform:uppercase; }
+    .card-name { display:block; color:#20344b; font-size:12px; font-weight:850; line-height:1.25; }
+    .card-note { display:block; margin-top:4px; color:rgba(36,48,65,.72); font-size:9.5px; font-weight:650; line-height:1.35; }
+    .card-note code { font-family:'JetBrains Mono',monospace; font-size:9px; }
+    .person { background:#eef2ff; border-color:#6366f1; color:#4f46e5; }
+    .system { background:var(--ui-bg); border-color:var(--ui-border); color:var(--primary); }
+    .external { background:var(--external-bg); border-color:var(--external-border); color:#b45309; }
+    .container { background:var(--server-bg); border-color:var(--server-border); color:var(--server-border); }
+    .db { background:var(--data-bg); border-color:var(--data-border); color:#0369a1; }
+    .component { background:var(--tool-bg); border-color:var(--tool-border); color:#15803d; }
+    .code { background:var(--code-bg); border-color:var(--code-border); color:#6d28d9; }
+    .connector { display:flex; align-items:center; justify-content:center; min-height:20px; margin:.85rem 0; color:#52677e; font-size:12px; font-weight:800; }
+    .connector::before, .connector::after { content:""; width:80px; height:1px; background:#a7b5c7; margin:0 10px; }
+    .rel { margin-top:1.25rem; }
+    .rel-h { font-size:10px; font-weight:900; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); margin-bottom:.4rem; }
+    .rel-table { width:100%; border-collapse:collapse; font-size:11px; }
+    .rel-table th { text-align:left; padding:5px 8px; color:#8593a6; font-weight:800; border-bottom:1px solid #e2e8f0; }
+    .rel-table td { padding:5px 8px; border-bottom:1px solid #f1f5f9; color:#334155; font-weight:600; }
+    .rel-table td.arrow { color:var(--primary); font-weight:900; text-align:center; width:1.5rem; }
+    .rel-table code { font-family:'JetBrains Mono',monospace; font-size:10px; color:#475569; }
+    footer { max-width:1100px; margin:0 auto; padding:1rem 1.5rem 3rem; color:var(--muted); font-size:11px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1 class="gradient-text">Architecture — pi-dash Dioxus port</h1>
+    <p>C4 model (Simon Brown) · <code>RPI-DIOX</code> · whole system · generated: 2026-12-14</p>
+  </header>
+  <div class="legend" aria-label="element legend">
+    <span class="legend-item"><span class="swatch" style="background:#eef2ff;border-color:#6366f1"></span>Person</span>
+    <span class="legend-item"><span class="swatch" style="background:var(--ui-bg);border-color:var(--ui-border)"></span>Software System</span>
+    <span class="legend-item"><span class="swatch" style="background:var(--external-bg);border-color:var(--external-border)"></span>External System</span>
+    <span class="legend-item"><span class="swatch" style="background:var(--server-bg);border-color:var(--server-border)"></span>Container</span>
+    <span class="legend-item"><span class="swatch" style="background:var(--data-bg);border-color:var(--data-border)"></span>Data Store</span>
+    <span class="legend-item"><span class="swatch" style="background:var(--tool-bg);border-color:var(--tool-border)"></span>Component</span>
+    <span class="legend-item"><span class="swatch" style="background:var(--code-bg);border-color:var(--code-border)"></span>Code / Module</span>
+  </div>
+<section class="level"><h2 class="level-title"><span class="num">C1</span> System Context</h2><p class="level-note">The people and external systems around this system. Big picture — no internal detail.</p><div class="grid"><div class="card person" title="evidence: specs/003-dioxus-port/spec.md US1-US3"><span class="card-id">Person</span><span class="card-name">Phone user in the room</span><span class="card-note">plays music, sets per-speaker delay, measures speakers</span></div><div class="card system"><span class="card-id">Software System</span><span class="card-name">pi-dash dashboard</span><span class="card-note">one static armv7-musl binary on the Pi, served on :8080</span></div></div><div class="connector">depends on ↓</div><div class="grid"><div class="card external" title="evidence: src/host/airplay.rs"><span class="card-id">External System</span><span class="card-name">AirPlay receiver</span><span class="card-note">shairport-sync on the Pi, sessioncontrol state file</span></div><div class="card external" title="evidence: src/host/**"><span class="card-id">External System</span><span class="card-name">Host tools and hardware</span><span class="card-note">MPD, bluealsa/ALSA, bluetoothctl, nmcli, vcgencmd</span></div><div class="card external" title="evidence: specs/003-dioxus-port/spec.md FR-013"><span class="card-id">External System</span><span class="card-name">Cloudflare Tunnel + Basic auth</span><span class="card-note">public hostname, no auth on the LAN</span></div></div><div class="rel"><div class="rel-h">Relationships</div><table class="rel-table"><thead><tr><th>From</th><th></th><th>To</th><th>Protocol</th><th>Description</th></tr></thead><tbody><tr><td>Phone user in the room</td><td class="arrow">→</td><td>Cloudflare Tunnel + Basic auth</td><td><code>HTTPS</code></td><td>Opens the dashboard on the public hostname</td></tr></tbody></table></div></section>
+<section class="level"><h2 class="level-title"><span class="num">C2</span> Containers</h2><p class="level-note">The deployable/runnable units inside the system and how they communicate.</p><div class="boundary"><div class="boundary-title">pi-dash dashboard <small>software system boundary</small></div><div class="grid"><div class="card container" title="evidence: src/main.rs, src/app/**"><span class="card-id">Container</span><span class="card-name">Dioxus server</span><span class="card-note"><code>axum + dioxus 0.7 fullstack, armv7 musl</code></span></div><div class="card container" title="evidence: deploy/deploy.sh"><span class="card-id">Container</span><span class="card-name">Dioxus client bundle</span><span class="card-note"><code>wasm32 + wasm-bindgen, embedded in the binary</code></span></div><div class="card container" title="evidence: specs/003-dioxus-port/clarifications.md C1"><span class="card-id">Container</span><span class="card-name">topcoat front-end (temporary)</span><span class="card-note"><code>cargo feature `topcoat`, default until parity</code></span></div></div></div><div class="rel"><div class="rel-h">Relationships</div><table class="rel-table"><thead><tr><th>From</th><th></th><th>To</th><th>Protocol</th><th>Description</th></tr></thead><tbody><tr><td>Phone user in the room</td><td class="arrow">→</td><td>Dioxus server</td><td><code>HTTP</code></td><td>Opens it on the LAN, no auth</td></tr><tr><td>Cloudflare Tunnel + Basic auth</td><td class="arrow">→</td><td>Dioxus server</td><td><code>HTTP</code></td><td>Proxies pages, actions and assets</td></tr><tr><td>Dioxus server</td><td class="arrow">→</td><td>Dioxus client bundle</td><td><code>HTTP</code></td><td>Serves SSR documents and the hashed bundle</td></tr></tbody></table></div></section>
+<section class="level"><h2 class="level-title"><span class="num">C3</span> Components</h2><p class="level-note">the app crate: host modules are shared by both front-ends, components own the client state</p><div class="boundary dashed"><div class="boundary-title">Dioxus server <small>axum + dioxus 0.7 fullstack, armv7 musl</small></div><div class="grid"><div class="card component" title="evidence: src/host/"><span class="card-id">Component</span><span class="card-name">Host layer</span><span class="card-note"><code>src/host/** (framework-free, 125 tests)</code></span></div><div class="card component" title="evidence: contracts/internal.md CT-002"><span class="card-id">Component</span><span class="card-name">Form-post fallback</span><span class="card-note"><code>POST /act/&lt;panel&gt;/&lt;action&gt;</code></span></div><div class="card component" title="evidence: contracts/internal.md CT-001"><span class="card-id">Component</span><span class="card-name">Panel server functions</span><span class="card-note"><code>#[server] panel_* → host structs</code></span></div><div class="card component" title="evidence: src/app/assets.rs"><span class="card-id">Component</span><span class="card-name">Hashed embedded assets</span><span class="card-note"><code>?v=&lt;fnv8&gt; over include_bytes</code></span></div></div></div><div class="boundary dashed"><div class="boundary-title">Dioxus client bundle <small>wasm32 + wasm-bindgen, embedded in the binary</small></div><div class="grid"><div class="card component" title="evidence: src/app/layout.rs"><span class="card-id">Component</span><span class="card-name">App shell and router</span><span class="card-note"><code>layout, nav, /library /browse /bluetooth /wifi /system /calibrate</code></span></div><div class="card component" title="evidence: src/app/frag/*.rs"><span class="card-id">Component</span><span class="card-name">Panel components</span><span class="card-note"><code>player, audio sinks, bluetooth, wifi, system, library, browse</code></span></div><div class="card component" title="evidence: assets/calibrate.js (replaced), src/host/calib.rs"><span class="card-id">Component</span><span class="card-name">Measurement recorder</span><span class="card-note"><code>web-sys MediaRecorder + AudioContext, calib::pairs in wasm</code></span></div></div></div><div class="rel"><div class="rel-h">Relationships</div><table class="rel-table"><thead><tr><th>From</th><th></th><th>To</th><th>Protocol</th><th>Description</th></tr></thead><tbody><tr><td>Dioxus client bundle</td><td class="arrow">→</td><td>Panel server functions</td><td><code>JSON/HTTP</code></td><td>Polls panels, invokes actions</td></tr><tr><td>Panel server functions</td><td class="arrow">→</td><td>Host layer</td><td><code>in-process</code></td><td>Calls status/action functions on a blocking thread</td></tr><tr><td>Form-post fallback</td><td class="arrow">→</td><td>Host layer</td><td><code>in-process</code></td><td>Same functions for a page without wasm</td></tr><tr><td>Host layer</td><td class="arrow">→</td><td>Host tools and hardware</td><td><code>process</code></td><td>Runs argv-only subprocesses and reads /proc</td></tr><tr><td>Host layer</td><td class="arrow">→</td><td>AirPlay receiver</td><td><code>filesystem</code></td><td>Reads the session state file, starts and stops the router</td></tr><tr><td>Hashed embedded assets</td><td class="arrow">→</td><td>Dioxus client bundle</td><td><code>include_bytes</code></td><td>Embeds the bundle bytes at build time</td></tr></tbody></table></div></section>
+<section class="level"><h2 class="level-title"><span class="num">C4</span> Code</h2><p class="level-note">only the two places the reported bug is decided</p><div class="boundary dashed"><div class="boundary-title">Panel components <small>player, audio sinks, bluetooth, wifi, system, library, browse</small></div><div class="grid"><div class="card code"><span class="card-id">Code</span><span class="card-name">Draft&lt;T&gt; control state</span><span class="card-note">an input reads draft.unwrap_or(server value); only its own oninput writes the draft, so a poll cannot move it</span></div></div></div><div class="boundary dashed"><div class="boundary-title">Measurement recorder <small>web-sys MediaRecorder + AudioContext, calib::pairs in wasm</small></div><div class="grid"><div class="card code"><span class="card-id">Code</span><span class="card-name">calib::pairs(samples, rate)</span><span class="card-note">pure chirp correlation, one implementation for host tests and wasm</span></div></div></div><div class="rel"><div class="rel-h">Relationships</div><table class="rel-table"><thead><tr><th>From</th><th></th><th>To</th><th>Protocol</th><th>Description</th></tr></thead><tbody><tr><td>Draft&lt;T&gt; control state</td><td class="arrow">→</td><td>Panel components</td><td><code>signal</code></td><td>Owns each control&#39;s unsent value</td></tr><tr><td>calib::pairs(samples, rate)</td><td class="arrow">→</td><td>Measurement recorder</td><td><code>function</code></td><td>Finds the chirp pairs in the decoded take</td></tr></tbody></table></div></section>
+  <footer>Generated from <code>architecture.json</code> by <code>rust-core</code> · regenerate with the <code>sdd-architecture</code> skill.</footer>
+</body>
+</html>

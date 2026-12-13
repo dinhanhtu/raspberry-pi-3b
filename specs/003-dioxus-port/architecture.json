@@ -1,0 +1,47 @@
+{
+  "name": "pi-dash Dioxus port",
+  "proj": "RPI",
+  "feat": "DIOX",
+  "scope": "feature 003-dioxus-port",
+  "generated": "2026-12-14",
+  "notes": {
+    "C3": "the app crate: host modules are shared by both front-ends, components own the client state",
+    "C4": "only the two places the reported bug is decided"
+  },
+  "elements": [
+    { "id": "user", "type": "person", "name": "Phone user in the room", "desc": "plays music, sets per-speaker delay, measures speakers", "evidence": "specs/003-dioxus-port/spec.md US1-US3" },
+    { "id": "sys", "type": "system", "name": "pi-dash dashboard", "desc": "one static armv7-musl binary on the Pi, served on :8080" },
+    { "id": "recv", "type": "external", "name": "AirPlay receiver", "desc": "shairport-sync on the Pi, sessioncontrol state file", "evidence": "src/host/airplay.rs" },
+    { "id": "host_tools", "type": "external", "name": "Host tools and hardware", "desc": "MPD, bluealsa/ALSA, bluetoothctl, nmcli, vcgencmd", "evidence": "src/host/**" },
+    { "id": "edge", "type": "external", "name": "Cloudflare Tunnel + Basic auth", "desc": "public hostname, no auth on the LAN", "evidence": "specs/003-dioxus-port/spec.md FR-013" },
+
+    { "id": "srv", "type": "container", "name": "Dioxus server", "tech": "axum + dioxus 0.7 fullstack, armv7 musl", "parent": "sys", "evidence": "src/main.rs, src/app/**" },
+    { "id": "wasm", "type": "container", "name": "Dioxus client bundle", "tech": "wasm32 + wasm-bindgen, embedded in the binary", "parent": "sys", "evidence": "deploy/deploy.sh" },
+    { "id": "topcoat", "type": "container", "name": "topcoat front-end (temporary)", "tech": "cargo feature `topcoat`, default until parity", "parent": "sys", "evidence": "specs/003-dioxus-port/clarifications.md C1" },
+
+    { "id": "hostmod", "type": "component", "name": "Host layer", "tech": "src/host/** (framework-free, 125 tests)", "parent": "srv", "evidence": "src/host/" },
+    { "id": "act", "type": "component", "name": "Form-post fallback", "tech": "POST /act/<panel>/<action>", "parent": "srv", "evidence": "contracts/internal.md CT-002" },
+    { "id": "srvfn", "type": "component", "name": "Panel server functions", "tech": "#[server] panel_* → host structs", "parent": "srv", "evidence": "contracts/internal.md CT-001" },
+    { "id": "assets", "type": "component", "name": "Hashed embedded assets", "tech": "?v=<fnv8> over include_bytes", "parent": "srv", "evidence": "src/app/assets.rs" },
+    { "id": "shell", "type": "component", "name": "App shell and router", "tech": "layout, nav, /library /browse /bluetooth /wifi /system /calibrate", "parent": "wasm", "evidence": "src/app/layout.rs" },
+    { "id": "panels", "type": "component", "name": "Panel components", "tech": "player, audio sinks, bluetooth, wifi, system, library, browse", "parent": "wasm", "evidence": "src/app/frag/*.rs" },
+    { "id": "recorder", "type": "component", "name": "Measurement recorder", "tech": "web-sys MediaRecorder + AudioContext, calib::pairs in wasm", "parent": "wasm", "evidence": "assets/calibrate.js (replaced), src/host/calib.rs" },
+
+    { "id": "draft", "type": "code", "name": "Draft<T> control state", "parent": "panels", "desc": "an input reads draft.unwrap_or(server value); only its own oninput writes the draft, so a poll cannot move it" },
+    { "id": "pairs", "type": "code", "name": "calib::pairs(samples, rate)", "parent": "recorder", "desc": "pure chirp correlation, one implementation for host tests and wasm" }
+  ],
+  "relationships": [
+    { "from": "user", "to": "edge", "desc": "Opens the dashboard on the public hostname", "protocol": "HTTPS" },
+    { "from": "user", "to": "srv", "desc": "Opens it on the LAN, no auth", "protocol": "HTTP" },
+    { "from": "edge", "to": "srv", "desc": "Proxies pages, actions and assets", "protocol": "HTTP" },
+    { "from": "wasm", "to": "srvfn", "desc": "Polls panels, invokes actions", "protocol": "JSON/HTTP" },
+    { "from": "srv", "to": "wasm", "desc": "Serves SSR documents and the hashed bundle", "protocol": "HTTP" },
+    { "from": "srvfn", "to": "hostmod", "desc": "Calls status/action functions on a blocking thread", "protocol": "in-process" },
+    { "from": "act", "to": "hostmod", "desc": "Same functions for a page without wasm", "protocol": "in-process" },
+    { "from": "hostmod", "to": "host_tools", "desc": "Runs argv-only subprocesses and reads /proc", "protocol": "process" },
+    { "from": "hostmod", "to": "recv", "desc": "Reads the session state file, starts and stops the router", "protocol": "filesystem" },
+    { "from": "assets", "to": "wasm", "desc": "Embeds the bundle bytes at build time", "protocol": "include_bytes" },
+    { "from": "draft", "to": "panels", "desc": "Owns each control's unsent value", "protocol": "signal" },
+    { "from": "pairs", "to": "recorder", "desc": "Finds the chirp pairs in the decoded take", "protocol": "function" }
+  ]
+}

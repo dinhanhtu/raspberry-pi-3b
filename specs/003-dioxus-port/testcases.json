@@ -1,0 +1,459 @@
+[
+  {
+    "ID": "TC-001",
+    "Scenario": "Drag survives a live refresh",
+    "Testcase description": "Hold a range input on /audio while the 2 s panel poll completes, then submit.",
+    "Priority": "P1",
+    "Pre-condition": "pi-dash built with the dioxus front-end is running; /audio is open in a phone-sized browser",
+    "Test steps": "1. Press and hold the delay_ms range of one speaker, dragging it from 0 to 900\n2. Keep the pointer down for three poll intervals (6 s)\n3. Release and press Set delay",
+    "Expected result": "The range follows the pointer the whole way, the number field reads 900 through every poll, and the submitted value is 900. No navigation occurs.",
+    "Actual result": "",
+    "Status": "Not Run",
+    "Tester": "",
+    "Notes": "Covers RPI-DIOX-FR-007, US1, EC3",
+    "Tags": [
+      "@critical",
+      "@e2e"
+    ]
+  },
+  {
+    "ID": "TC-002",
+    "Scenario": "A typed value survives a refresh and submits",
+    "Testcase description": "Type a millisecond value into the number field beside a slider while polls run.",
+    "Priority": "P1",
+    "Pre-condition": "/audio open, one Bluetooth speaker configured",
+    "Test steps": "1. Type 850 into the delay number field without pressing Set\n2. Wait through two poll intervals\n3. Press Set delay",
+    "Expected result": "The field still reads 850 after each poll, and the stored delay for that speaker becomes 850 (visible after the next poll).",
+    "Actual result": "",
+    "Status": "Not Run",
+    "Tester": "",
+    "Notes": "Covers RPI-DIOX-FR-007, US1",
+    "Tags": [
+      "@critical"
+    ]
+  },
+  {
+    "ID": "TC-003",
+    "Scenario": "Set does not reload the page",
+    "Testcase description": "An action must update the page in place, not navigate.",
+    "Priority": "P1",
+    "Pre-condition": "Any page with an action form is open",
+    "Test steps": "1. Set window.__mark = 'kept' in the console or via the driver\n2. Press Set on a slider, a toggle and the Bluetooth scan button\n3. Read window.__mark and count framenavigated events",
+    "Expected result": "window.__mark is still 'kept', zero navigations were recorded, the affected panel shows the new value and any error is an inline banner.",
+    "Actual result": "",
+    "Status": "Not Run",
+    "Tester": "",
+    "Notes": "Covers RPI-DIOX-FR-007, US1",
+    "Tags": [
+      "@smoke",
+      "@critical"
+    ]
+  },
+  {
+    "ID": "TC-004",
+    "Scenario": "Every page renders without wasm",
+    "Testcase description": "SSR first paint on all seven pages, with the client bundle blocked.",
+    "Priority": "P1",
+    "Pre-condition": "The served document is fetched with the /assets/* requests blocked",
+    "Test steps": "1. Request /, /library, /browse?path=, /bluetooth, /wifi, /system, /calibrate with assets blocked",
+    "Expected result": "Each response is a complete document containing that panel's content and its forms; no panel is stuck in a loading state.",
+    "Actual result": "",
+    "Status": "Not Run",
+    "Tester": "",
+    "Notes": "Covers RPI-DIOX-FR-001, RPI-DIOX-FR-010, US2, EC1",
+    "Tags": [
+      "@smoke",
+      "@critical"
+    ]
+  },
+  {
+    "ID": "TC-005",
+    "Scenario": "All actions answer as form posts",
+    "Testcase description": "CT-002: every documented action path exists and answers 303 with a message.",
+    "Priority": "P1",
+    "Pre-condition": "The binary is running with stubs for MPD and the host tools",
+    "Test steps": "1. POST each of the 31 action paths with valid form fields\n2. Record status and Location",
+    "Expected result": "Each answers 303 to the page it came from with ?ok=<message>; none 404s and none answers a bare 500.",
+    "Actual result": "",
+    "Status": "Not Run",
+    "Tester": "",
+    "Notes": "Covers RPI-DIOX-FR-003, RPI-DIOX-FR-010, US2",
+    "Tags": [
+      "@critical"
+    ]
+  },
+  {
+    "ID": "TC-006",
+    "Scenario": "Bad input is rejected before any subprocess",
+    "Testcase description": "MAC validation and path cleaning still gate the actions.",
+    "Priority": "P1",
+    "Pre-condition": "Binary running",
+    "Test steps": "1. POST /act/bluetooth/action with mac=not-a-mac\n2. POST /act/player/add with path=../etc/passwd\n3. POST /act/player/command with command=shutdown",
+    "Expected result": "Each answers with ?err= (or ok:false JSON for the function path), no bluetoothctl/mpd subprocess starts, and the panel shows the message.",
+    "Actual result": "",
+    "Status": "Not Run",
+    "Tester": "",
+    "Notes": "Covers RPI-DIOX-FR-003, US2",
+    "Tags": [
+      "@boundary",
+      "@critical"
+    ]
+  },
+  {
+    "ID": "TC-007",
+    "Scenario": "One failing panel does not take the page down",
+    "Testcase description": "A host tool that is missing renders an inline error strip in its panel only.",
+    "Priority": "P1",
+    "Pre-condition": "The binary runs with bluetoothctl absent from PATH",
+    "Test steps": "1. Load /bluetooth\n2. Load /",
+    "Expected result": "/bluetooth shows the 'not found' message in the Bluetooth panel; / renders normally with the other panels working.",
+    "Actual result": "",
+    "Status": "Not Run",
+    "Tester": "",
+    "Notes": "Covers RPI-DIOX-FR-015, RPI-DIOX-FR-003, US2, EC2",
+    "Tags": [
+      "@critical"
+    ]
+  },
+  {
+    "ID": "TC-008",
+    "Scenario": "The fragment surface is gone",
+    "Testcase description": "No /frag/* route survives the port.",
+    "Priority": "P1",
+    "Pre-condition": "Binary running",
+    "Test steps": "1. GET /frag/audio\n2. GET /frag/now",
+    "Expected result": "Both answer 404 and the pages contain no reference to /frag/.",
+    "Actual result": "",
+    "Status": "Not Run",
+    "Tester": "",
+    "Notes": "Covers RPI-DIOX-FR-009, US2",
+    "Tags": [
+      "@smoke"
+    ]
+  },
+  {
+    "ID": "TC-009",
+    "Scenario": "A server-side state change reaches the page",
+    "Testcase description": "Now-playing updates from a poll, not a reload.",
+    "Priority": "P2",
+    "Pre-condition": "/ is open against the stub MPD server",
+    "Test steps": "1. Change the stub's current track\n2. Wait up to two poll intervals",
+    "Expected result": "The title, artist and progress update in place within 2 s, with no navigation.",
+    "Actual result": "",
+    "Status": "Not Run",
+    "Tester": "",
+    "Notes": "Covers RPI-DIOX-FR-008, US4",
+    "Tags": [
+      "@smoke",
+      "@e2e"
+    ]
+  },
+  {
+    "ID": "TC-010",
+    "Scenario": "Hidden tab pauses the polls",
+    "Testcase description": "Visibility gating for the poll loop.",
+    "Priority": "P2",
+    "Pre-condition": "/ is open in a tab that can be hidden programmatically",
+    "Test steps": "1. Hide the document for ten intervals\n2. Show it again",
+    "Expected result": "No panel request is sent while hidden; one is sent within an interval of becoming visible.",
+    "Actual result": "",
+    "Status": "Not Run",
+    "Tester": "",
+    "Notes": "Covers RPI-DIOX-FR-008, US4",
+    "Tags": [
+      "@boundary"
+    ]
+  },
+  {
+    "ID": "TC-011",
+    "Scenario": "A failed poll keeps the last values",
+    "Testcase description": "Transient host failure must not blank a panel.",
+    "Priority": "P2",
+    "Pre-condition": "/system open",
+    "Test steps": "1. Make the host status function fail (stop the stub)\n2. Wait two intervals\n3. Restore it",
+    "Expected result": "The panel keeps its last numbers, shows a stale/error marker, and recovers on the next successful poll.",
+    "Actual result": "",
+    "Status": "Not Run",
+    "Tester": "",
+    "Notes": "Covers RPI-DIOX-FR-008, RPI-DIOX-FR-015, US4, EC2",
+    "Tags": [
+      "@boundary"
+    ]
+  },
+  {
+    "ID": "TC-012",
+    "Scenario": "A measurement run records a speaker",
+    "Testcase description": "The wasm recorder decodes a take, finds chirps and posts the pairs.",
+    "Priority": "P2",
+    "Pre-condition": "/calibrate on a secure origin with a fake MediaRecorder feeding a synthetic five-chirp take",
+    "Test steps": "1. Press Start\n2. Stop after the take\n3. Read the panel",
+    "Expected result": "The pairs are detected in the client bundle, POSTed to /act/calibrate/measure, and the panel shows the median delay and the chirp count.",
+    "Actual result": "",
+    "Status": "Not Run",
+    "Tester": "",
+    "Notes": "Covers RPI-DIOX-FR-011, US3",
+    "Tags": [
+      "@critical",
+      "@e2e"
+    ]
+  },
+  {
+    "ID": "TC-013",
+    "Scenario": "An insecure origin says why the mic is unavailable",
+    "Testcase description": "No silent failure when mediaDevices is missing.",
+    "Priority": "P2",
+    "Pre-condition": "/calibrate opened as http://<lan-ip>:8080",
+    "Test steps": "1. Press Start",
+    "Expected result": "The page shows an error naming the secure-context requirement and no microphone request is attempted.",
+    "Actual result": "",
+    "Status": "Not Run",
+    "Tester": "",
+    "Notes": "Covers RPI-DIOX-FR-011, US3",
+    "Tags": [
+      "@boundary"
+    ]
+  },
+  {
+    "ID": "TC-014",
+    "Scenario": "An older WebView lacking MediaRecorder",
+    "Testcase description": "Missing constructor is named, not thrown.",
+    "Priority": "P2",
+    "Pre-condition": "A fake environment with mediaDevices present and MediaRecorder undefined",
+    "Test steps": "1. Press Start",
+    "Expected result": "The panel reports that MediaRecorder is unavailable and the run does not start; the outputs are released.",
+    "Actual result": "",
+    "Status": "Not Run",
+    "Tester": "",
+    "Notes": "Covers RPI-DIOX-FR-011, US3, EC6",
+    "Tags": [
+      "@boundary"
+    ]
+  },
+  {
+    "ID": "TC-015",
+    "Scenario": "A take with no chirps",
+    "Testcase description": "Zero-pair take answers a visible error and releases the outputs.",
+    "Priority": "P2",
+    "Pre-condition": "A fake take of silence posted to the measure endpoint",
+    "Test steps": "1. POST pairs=[] and a silent take",
+    "Expected result": "ok:false with a message, no delay is recorded, and the run's hold is released.",
+    "Actual result": "",
+    "Status": "Not Run",
+    "Tester": "",
+    "Notes": "Covers RPI-DIOX-FR-011, US3, EC5",
+    "Tags": [
+      "@boundary"
+    ]
+  },
+  {
+    "ID": "TC-016",
+    "Scenario": "A mismatched median is rejected",
+    "Testcase description": "CT-004: the server recomputes the median from the pairs.",
+    "Priority": "P2",
+    "Pre-condition": "Binary running",
+    "Test steps": "1. POST pairs with median 520 and delta_ms 1000",
+    "Expected result": "ok:false naming the mismatch; nothing is recorded.",
+    "Actual result": "",
+    "Status": "Not Run",
+    "Tester": "",
+    "Notes": "Covers RPI-DIOX-FR-011, US3",
+    "Tags": [
+      "@boundary"
+    ]
+  },
+  {
+    "ID": "TC-017",
+    "Scenario": "One deploy builds both artefacts",
+    "Testcase description": "deploy/deploy.sh builds the wasm client and the armv7 binary, embeds and rolls out.",
+    "Priority": "P1",
+    "Pre-condition": "Clean checkout, Pi reachable",
+    "Test steps": "1. Run deploy/deploy.sh\n2. Read the binary's file type and the unit's state",
+    "Expected result": "The wasm bundle is built and embedded, the artifact is a static ELF32 ARM, the unit is active and / answers.",
+    "Actual result": "",
+    "Status": "Not Run",
+    "Tester": "",
+    "Notes": "Covers RPI-DIOX-FR-004, RPI-DIOX-FR-005, US5",
+    "Tags": [
+      "@smoke",
+      "@critical"
+    ]
+  },
+  {
+    "ID": "TC-018",
+    "Scenario": "The bundle gate fails loudly",
+    "Testcase description": "A bundle over the 3 MB budget stops the deploy.",
+    "Priority": "P2",
+    "Pre-condition": "A build whose compressed bundle exceeds 3 MB",
+    "Test steps": "1. Run deploy/deploy.sh",
+    "Expected result": "The script exits non-zero with the measured size and the Pi keeps its previous build.",
+    "Actual result": "",
+    "Status": "Not Run",
+    "Tester": "",
+    "Notes": "Covers RPI-DIOX-FR-005, US5, EC8",
+    "Tags": [
+      "@boundary"
+    ]
+  },
+  {
+    "ID": "TC-019",
+    "Scenario": "The build needs no dx",
+    "Testcase description": "The deploy path uses cargo + wasm-bindgen only.",
+    "Priority": "P1",
+    "Pre-condition": "dx absent from PATH",
+    "Test steps": "1. Run the build steps of deploy/deploy.sh",
+    "Expected result": "Both targets build; the script never invokes dx and never installs anything from crates.io.",
+    "Actual result": "",
+    "Status": "Not Run",
+    "Tester": "",
+    "Notes": "Covers RPI-DIOX-FR-006, US5",
+    "Tags": [
+      "@smoke"
+    ]
+  },
+  {
+    "ID": "TC-020",
+    "Scenario": "The auth matrix is unchanged",
+    "Testcase description": "Public hostname behind Basic auth, LAN open, assets and server functions alike.",
+    "Priority": "P1",
+    "Pre-condition": "Tunnel hostname and LAN address both reachable",
+    "Test steps": "1. GET / and /assets/app.js on the public host with and without credentials\n2. GET the same on the LAN",
+    "Expected result": "Public: 401 without credentials, 200 with. LAN: 200 without credentials, for pages and assets.",
+    "Actual result": "",
+    "Status": "Not Run",
+    "Tester": "",
+    "Notes": "Covers RPI-DIOX-FR-013, US5, EC9",
+    "Tags": [
+      "@critical"
+    ]
+  },
+  {
+    "ID": "TC-021",
+    "Scenario": "The host layer is untouched",
+    "Testcase description": "src/host/** and its 125 tests keep passing.",
+    "Priority": "P1",
+    "Pre-condition": "The port branch",
+    "Test steps": "1. Run cargo test on the host target\n2. Diff src/host against the pre-port tree",
+    "Expected result": "125 host tests pass; src/host changes are limited to renames the port forces, and no host test was rewritten.",
+    "Actual result": "",
+    "Status": "Not Run",
+    "Tester": "",
+    "Notes": "Covers RPI-DIOX-FR-002",
+    "Tags": [
+      "@smoke",
+      "@critical"
+    ]
+  },
+  {
+    "ID": "TC-022",
+    "Scenario": "The design does not change",
+    "Testcase description": "Tokens, breakpoints and the PWA manifest are the current ones.",
+    "Priority": "P2",
+    "Pre-condition": "Both builds available",
+    "Test steps": "1. Capture computed background, accent and font-size at 390x844 and 1280x800 from the topcoat build\n2. Compare with the Dioxus build",
+    "Expected result": "Values match token for token, the layout is one column with a bottom tab bar below 900 px and a sidebar above it.",
+    "Actual result": "",
+    "Status": "Not Run",
+    "Tester": "",
+    "Notes": "Covers RPI-DIOX-FR-014, US2",
+    "Tags": [
+      "@e2e"
+    ]
+  },
+  {
+    "ID": "TC-023",
+    "Scenario": "Artwork and queue are not refetched on volume",
+    "Testcase description": "A volume change touches only the volume row.",
+    "Priority": "P2",
+    "Pre-condition": "/ open, devtools network log recording",
+    "Test steps": "1. Move the MPD volume slider once",
+    "Expected result": "One volume action request is sent; no /art request and no queue read follow it.",
+    "Actual result": "",
+    "Status": "Not Run",
+    "Tester": "",
+    "Notes": "Covers RPI-DIOX-FR-012, US2",
+    "Tags": [
+      "@boundary"
+    ]
+  },
+  {
+    "ID": "TC-024",
+    "Scenario": "Two clients converge",
+    "Testcase description": "Two open pages setting the same value end on the stored value.",
+    "Priority": "P2",
+    "Pre-condition": "Two browsers open on /audio",
+    "Test steps": "1. Set delay 400 in A\n2. Set delay 900 in B\n3. Wait one interval in A",
+    "Expected result": "The stored value is 900 and A shows 900 after its next poll; no lost-update ambiguity.",
+    "Actual result": "",
+    "Status": "Not Run",
+    "Tester": "",
+    "Notes": "Covers RPI-DIOX-FR-008, EC4",
+    "Tags": [
+      "@boundary"
+    ]
+  },
+  {
+    "ID": "TC-025",
+    "Scenario": "A stopped run yields to AirPlay",
+    "Testcase description": "The client must not fight the server's hold release.",
+    "Priority": "P2",
+    "Pre-condition": "A measuring run has been stopped (hold active)",
+    "Test steps": "1. Start an AirPlay sender\n2. Watch the audio panel",
+    "Expected result": "The panel switches from measuring to streaming, the outputs go to the receiver, and the measure page does not re-open a run.",
+    "Actual result": "",
+    "Status": "Not Run",
+    "Tester": "",
+    "Notes": "Covers RPI-DIOX-FR-011, EC7",
+    "Tags": [
+      "@boundary",
+      "@e2e"
+    ]
+  },
+  {
+    "ID": "TC-026",
+    "Scenario": "App logic is tested on both targets",
+    "Testcase description": "Draft state, poll gating and pairing have tests; clippy is clean.",
+    "Priority": "P1",
+    "Pre-condition": "The port branch",
+    "Test steps": "1. cargo test\n2. cargo test --target wasm32-unknown-unknown\n3. cargo clippy --all-targets on both targets",
+    "Expected result": "All pass, no warnings; a test fails if a poll is allowed to overwrite a draft.",
+    "Actual result": "",
+    "Status": "Not Run",
+    "Tester": "",
+    "Notes": "Covers RPI-DIOX-FR-016",
+    "Tags": [
+      "@smoke"
+    ]
+  },
+  {
+    "ID": "TC-027",
+    "Scenario": "Parity fixtures gate each ported page",
+    "Testcase description": "Each page is diffed against the recorded expectations of the topcoat build.",
+    "Priority": "P2",
+    "Pre-condition": "specs/003-dioxus-port/parity/ fixtures present",
+    "Test steps": "1. Run the parity test for the ported pages",
+    "Expected result": "Every recorded form action path, control name, heading and label is present; a missing action fails the test by name.",
+    "Actual result": "",
+    "Status": "Not Run",
+    "Tester": "",
+    "Notes": "Covers RPI-DIOX-FR-017, US2",
+    "Tags": [
+      "@e2e"
+    ]
+  },
+  {
+    "ID": "TC-028",
+    "Scenario": "A form post works with the client bundle blocked",
+    "Testcase description": "Progressive enhancement, end to end.",
+    "Priority": "P1",
+    "Pre-condition": "/assistant with /assets/* blocked",
+    "Test steps": "1. Load /\n2. Press Next\n3. Follow the redirect",
+    "Expected result": "MPD received next, the redirect lands on /?ok=… and the page renders the new track.",
+    "Actual result": "",
+    "Status": "Not Run",
+    "Tester": "",
+    "Notes": "Covers RPI-DIOX-FR-010, US2, EC1",
+    "Tags": [
+      "@smoke"
+    ]
+  }
+]
