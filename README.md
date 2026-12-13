@@ -62,15 +62,27 @@ Three ways in, one app behind each:
 |---|---|---|
 | same Wi-Fi | `http://<lan-ip>:8080` | none |
 | Tailscale, any network | `http://<tailscale-ip>:8080` | none |
+| Tailscale, HTTPS | `https://<host>.<tailnet>.ts.net` | none, tailnet only |
 | anywhere | `https://pi-dash.ninosh.us` | HTTP Basic |
 
-The Wi-Fi address is on the System page; `tailscale status` prints the other.
+The Wi-Fi address is on the System page; `tailscale status` prints the other two.
 
-Install it as an app: open the URL in Chrome on Android, menu → **Add to home
-screen** (*Install app* on the HTTPS one). The manifest asks for
-`display: standalone`, so the icon opens without browser chrome and the tab bar
-lands on the safe area. Icons live in `assets/icon-{192,512,maskable}.png`; the
-manifest is inlined in `src/app/manifest.rs`.
+Only an **https** address installs a real app: on plain `http://` Chrome reports
+`not-from-secure-origin` and "Add to home screen" can only make a shortcut that
+reopens inside Chrome. The tailnet HTTPS name is the one that follows the phone -
+direct over the LAN on the same Wi-Fi, over the tunnel when away:
+
+```bash
+ssh travis@raspberrypi.local 'sudo tailscale serve --bg http://127.0.0.1:8080'
+tailscale serve status        # https://<host>.<tailnet>.ts.net (tailnet only)
+```
+
+Install from there in Chrome on Android: menu → **Install app**. The manifest
+asks for `display: standalone`, so the icon opens without browser chrome and the
+tab bar lands on the safe area. Chrome fetches the tailnet name through
+MagicDNS, so Tailscale must be running on the phone. Icons live in
+`assets/icon-{192,512,maskable}.png`; the manifest is inlined in
+`src/app/manifest.rs`.
 
 The public hostname is a Cloudflare Tunnel run on the Pi by
 `cloudflared-pi-dash.service` (`/etc/cloudflared/config.yml`, tunnel `pi-dash`,
@@ -81,7 +93,8 @@ sudo cat /etc/pi-dash.env          # PI_DASH_AUTH=user:password, PI_DASH_PUBLIC_
 sudo systemctl restart pi-dash     # after changing the password
 ```
 
-The gate matches the request `Host`, so LAN and Tailscale requests are untouched.
+The gate matches the request `Host`, so LAN and Tailscale requests are untouched
+(tailnet members reach the dashboard without the password).
 `/manifest.webmanifest`, the three icons, `/style.css` and `/live.js` stay open on
 the public host — Chrome fetches them for its installability check without the
 credentials it already holds, and none of them carries data. Pages, `/frag/*` and
