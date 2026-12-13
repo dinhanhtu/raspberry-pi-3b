@@ -28,7 +28,8 @@ pub fn routes() -> Router<FullstackState> {
         .route("/icon-192.png", get(icon_192))
         .route("/icon-512.png", get(icon_512))
         .route("/icon-maskable.png", get(icon_maskable))
-        .route("/dx/{*path}", get(bundled));
+        .route("/dx/{*path}", get(bundled))
+        .merge(super::act::routes());
     router
 }
 
@@ -62,7 +63,10 @@ struct Gate {
 }
 
 async fn admit(State(state): State<Gate>, request: Request, next: Next) -> Response {
-    let host = request.headers().get(header::HOST).and_then(|v| v.to_str().ok());
+    let host = request
+        .headers()
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok());
     let authorization = request
         .headers()
         .get(header::AUTHORIZATION)

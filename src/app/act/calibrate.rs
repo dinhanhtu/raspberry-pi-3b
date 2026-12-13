@@ -11,7 +11,7 @@
 // a microphone muted) and the page shows the reason next to the button that
 // caused it.
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use topcoat::Result;
 use topcoat::context::Cx;
 use topcoat::router::{
@@ -25,70 +25,12 @@ use super::super::{cfg, respond};
 use crate::host::{airplay, calib, shape, sinks};
 use crate::mpd::{actions, client};
 
-/// One answer for every route. Fields a route has nothing to say about are
-/// left out of the JSON, so the page can tell "not measured yet" from "zero".
-#[derive(Debug, Default, Serialize)]
-pub struct Reply {
-    pub ok: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub err: Option<String>,
-    /// The wired output's delay, after `apply`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub stage_ms: Option<u32>,
-    /// The speakers this run measures, and the ones still to do.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub listening: Option<Vec<String>>,
-    /// Whether the player was playing, which is what `apply` resumes.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub playing: Option<bool>,
-    /// How long the chirp takes to play, so the page knows how long to record.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub burst_ms: Option<u32>,
-    /// How much of that is the speaker waking before the chirp, so the page can
-    /// say why the silence is long.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub wake_ms: Option<u32>,
-    /// When a repeating stream's first chirp arrives, and how far apart the
-    /// chirps are after it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub first_chirp_ms: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub period_ms: Option<u32>,
-    /// When the first pair of copies arrived, and the gap between them.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub arrivals_ms: Option<[f32; 2]>,
-    /// The gap itself, averaged over every chirp in the recording.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub delta_ms: Option<f32>,
-    /// How many chirps that average is over, or in one pass of the chirp file.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub chirps: Option<u32>,
-    /// How long one pass of the chirp file plays for.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub file_ms: Option<u32>,
-    /// The knobs as written by `apply`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub sinks: Option<Vec<Knob>>,
-    /// How far apart the speakers really are; above the ceiling nothing can
-    /// line them up and the page has to say so.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub spread_ms: Option<f32>,
-}
+/// The shape is shared with the port (`crate::model::Reply`); the route writes
+/// it as JSON, and a refusal is one where `ok` is false.
+use crate::model::{Knob, Reply};
 
-#[derive(Debug, Serialize)]
-pub struct Knob {
-    pub label: String,
-    pub delay_ms: u32,
-}
-
-impl Reply {
-    fn err(err: impl Into<String>) -> Json<Reply> {
-        Json(Reply {
-            ok: false,
-            err: Some(err.into()),
-            ..Reply::default()
-        })
-    }
+fn refuse(err: impl Into<String>) -> Json<Reply> {
+    Json(Reply::failure(err))
 }
 
 #[derive(Debug, Deserialize)]
@@ -113,26 +55,13 @@ async fn begin(cx: &Cx, Json(_): Json<Empty>) -> Result<Json<Reply>> {
             stage_ms: Some(stage_ms),
             ..Reply::default()
         })),
-        Err(err) => Ok(Reply::err(err)),
+        Err(err) => Ok(refuse(err)),
     }
 }
 
 #[derive(Debug, Deserialize)]
 pub struct SoloForm {
     pub label: String,
-}
-
-/// How long a speaker needs before it makes sound at all: a Bluetooth one has
-/// to wake its amplifier, while a wired card is already playing. A speaker the
-/// router has been feeding for that long is awake already, and waits for nothing.
-fn wake_for(label: &str) -> u32 {
-    if !airplay::status().bt.iter().any(|link| link.label == label) {
-        return 0;
-    }
-    let warm = airplay::warm_for().map_or(0, |held| {
-        u32::try_from(held.as_millis()).unwrap_or(u32::MAX)
-    });
-    calib::WAKE_MS.saturating_sub(warm)
 }
 
 /// Leave one speaker on for the next chirp: two speakers playing it are two
@@ -146,7 +75,7 @@ async fn solo(cx: &Cx, Json(form): Json<SoloForm>) -> Result<Json<Reply>> {
             listening: Some(vec![form.label]),
             ..Reply::default()
         })),
-        Err(err) => Ok(Reply::err(err)),
+        Err(err) => Ok(refuse(err)),
     }
 }
 
@@ -165,7 +94,7 @@ async fn play(cx: &Cx, Json(form): Json<PlayForm>) -> Result<Json<Reply>> {
     let hold = shape::current()
         .delay_ms
         .max(sinks::get(&form.label).delay_ms);
-    let wake = wake_for(&form.label);
+    let wake = calib::wake_for(&form.label);
     let frames = calib::burst(hold, wake);
     let burst_ms = calib::burst_ms(hold, wake);
     // The chirp, then silence rather than the end of the stream: the next round
@@ -177,7 +106,7 @@ async fn play(cx: &Cx, Json(form): Json<PlayForm>) -> Result<Json<Reply>> {
             wake_ms: Some(wake),
             ..Reply::default()
         })),
-        Err(err) => Ok(Reply::err(err)),
+        Err(err) => Ok(refuse(err)),
     }
 }
 
@@ -212,7 +141,7 @@ async fn chirps_wav(cx: &Cx) -> Result<Response> {
 #[route(POST "./chirps/start")]
 async fn chirps_start(cx: &Cx, Json(form): Json<ChirpsForm>) -> Result<Json<Reply>> {
     let _ = cx;
-    let wake = wake_for(&form.label);
+    let wake = calib::wake_for(&form.label);
     let (head, body) = calib::loop_chirps(wake);
     match airplay::stream(head, body) {
         Ok(()) => Ok(Json(Reply {
@@ -224,7 +153,7 @@ async fn chirps_start(cx: &Cx, Json(form): Json<ChirpsForm>) -> Result<Json<Repl
             chirps: Some(calib::CHIRPS_PER_FILE),
             ..Reply::default()
         })),
-        Err(err) => Ok(Reply::err(err)),
+        Err(err) => Ok(refuse(err)),
     }
 }
 
@@ -241,7 +170,7 @@ async fn chirps_stop(cx: &Cx) -> Result<Json<Reply>> {
             playing: Some(true),
             ..Reply::default()
         })),
-        Err(err) => Ok(Reply::err(err)),
+        Err(err) => Ok(refuse(err)),
     }
 }
 
@@ -279,7 +208,7 @@ async fn measure(cx: &Cx, Json(form): Json<MeasureForm>) -> Result<Json<Reply>> 
                 ..Reply::default()
             }))
         }
-        Err(err) => Ok(Reply::err(err)),
+        Err(err) => Ok(refuse(err)),
     }
 }
 
@@ -290,7 +219,7 @@ async fn apply(cx: &Cx) -> Result<Json<Reply>> {
     let cfg = cfg(cx);
     let applied = match calib::apply() {
         Ok(applied) => applied,
-        Err(err) => return Ok(Reply::err(err)),
+        Err(err) => return Ok(refuse(err)),
     };
     // The run is over: the receiver, and the player behind it, get the outputs
     // back before the stage restarts around a new delay.

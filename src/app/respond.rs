@@ -111,50 +111,19 @@ pub fn text(content_type: &str, body: &'static str) -> Response {
         .expect("response")
 }
 
-/// Where a form post sends the browser next. Only a rooted, single-slash path
-/// is followed; anything else (an absolute URL, a protocol-relative host) falls
-/// back, so a crafted form cannot use this endpoint as an open redirect.
+/// Where a form post sends the browser next - the rule itself lives in
+/// `crate::reply`, shared with the port so the two cannot disagree.
 pub fn target(next: &Option<String>, fallback: &str) -> String {
-    match next.as_deref() {
-        Some(value) if value.starts_with('/') && !value.starts_with("//") => value.to_string(),
-        _ => fallback.to_string(),
-    }
+    crate::reply::target(next.as_deref(), fallback)
 }
 
 /// Run a blocking host call (MPD socket, `nmcli`, `amixer`) off the async
-/// workers, turning both the join error and the call error into a flash line.
-pub async fn blocking<T, E, F>(work: F) -> Result<T, String>
-where
-    F: FnOnce() -> Result<T, E> + Send + 'static,
-    T: Send + 'static,
-    E: std::fmt::Display + Send + 'static,
-{
-    match tokio::task::spawn_blocking(work).await {
-        Ok(Ok(value)) => Ok(value),
-        Ok(Err(err)) => Err(err.to_string()),
-        Err(err) => Err(format!("worker failed: {err}")),
-    }
-}
+/// workers: one copy of the rule, in `crate::reply`.
+pub use crate::reply::blocking;
 
 /// Send the browser back to `next` carrying the outcome of the action.
 pub fn flash_redirect(next: &str, outcome: Result<(), String>) -> Response {
-    let next = if next.starts_with('/') && !next.starts_with("//") {
-        next
-    } else {
-        "/"
-    };
-    let (key, message) = match outcome {
-        Ok(()) => ("ok", String::new()),
-        Err(message) => ("err", message),
-    };
-    if message.is_empty() {
-        return redirect(next);
-    }
-    let separator = if next.contains('?') { '&' } else { '?' };
-    redirect(&format!(
-        "{next}{separator}{key}={}",
-        encode_component(&message)
-    ))
+    redirect(&crate::reply::location(next, "/", outcome))
 }
 
 #[cfg(test)]

@@ -27,5 +27,4 @@ mod tests {
             format!("/live.js?v={}", version("one"))
         );
     }
-
 }

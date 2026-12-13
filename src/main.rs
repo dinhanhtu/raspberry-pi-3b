@@ -11,10 +11,10 @@ mod app;
 mod auth;
 #[cfg(any(feature = "topcoat", feature = "server"))]
 mod boot;
-#[cfg(feature = "dioxus")]
-mod dx;
 #[cfg(any(feature = "topcoat", feature = "server"))]
 mod config;
+#[cfg(feature = "dioxus")]
+mod dx;
 #[cfg(any(feature = "topcoat", feature = "server"))]
 mod exec;
 mod format;
@@ -25,6 +25,10 @@ mod manifest;
 mod model;
 #[cfg(any(feature = "topcoat", feature = "server"))]
 mod mpd;
+#[cfg(any(feature = "topcoat", feature = "server"))]
+mod reply;
+#[cfg(any(feature = "topcoat", feature = "server"))]
+mod scans;
 #[cfg(feature = "topcoat")]
 mod ui;
 

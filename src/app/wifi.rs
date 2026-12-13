@@ -5,7 +5,8 @@ use topcoat::context::Cx;
 use topcoat::router::page;
 use topcoat::view::{View, view};
 
-use super::{frag, scans};
+use super::frag;
+use crate::scans;
 use crate::ui::format;
 use crate::ui::{badge, banner, empty};
 

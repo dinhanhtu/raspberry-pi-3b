@@ -8,8 +8,9 @@ use topcoat::Result;
 use topcoat::context::Cx;
 use topcoat::router::{content::Form, response::Response, route};
 
-use super::super::{respond, scans};
+use super::super::respond;
 use crate::host::wifi;
+use crate::scans;
 
 #[derive(Debug, Deserialize)]
 pub struct NextForm {

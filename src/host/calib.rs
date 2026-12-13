@@ -14,7 +14,7 @@
 
 use std::sync::Mutex;
 
-use crate::host::{shape, sinks};
+use crate::host::{airplay, shape, sinks};
 
 /// Rates the phone may send. The chirp lives below 2 kHz, so 4 kHz is the
 /// working rate and a faster recording is only averaged down to it.
@@ -497,6 +497,19 @@ fn unmeasured(knobs: &[sinks::SinkShape], heard: &[(String, f32)]) -> Vec<String
         .filter(|knob| !heard.iter().any(|(known, _)| known == &knob.label))
         .map(|knob| knob.label.clone())
         .collect()
+}
+
+/// How long a speaker needs before it makes sound at all: a Bluetooth one has to
+/// wake its amplifier, while a wired card is already playing. A speaker the
+/// router has been feeding for that long is awake already, and waits for nothing.
+pub fn wake_for(label: &str) -> u32 {
+    if !airplay::status().bt.iter().any(|link| link.label == label) {
+        return 0;
+    }
+    let warm = airplay::warm_for().map_or(0, |held| {
+        u32::try_from(held.as_millis()).unwrap_or(u32::MAX)
+    });
+    WAKE_MS.saturating_sub(warm)
 }
 
 /// Keep what the phone heard for one speaker.

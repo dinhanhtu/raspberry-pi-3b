@@ -181,7 +181,13 @@ mod tests {
     #[test]
     fn the_tunnel_needs_a_password_and_the_lan_does_not() {
         let ok = "Basic dHJhdmlzOnNlY3JldA=="; // travis:secret
-        assert!(admits(Some(PUBLISHED), "/system", Some(ok), WANT, PUBLISHED));
+        assert!(admits(
+            Some(PUBLISHED),
+            "/system",
+            Some(ok),
+            WANT,
+            PUBLISHED
+        ));
         assert!(!admits(Some(PUBLISHED), "/system", None, WANT, PUBLISHED));
         assert!(
             !admits(

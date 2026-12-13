@@ -23,7 +23,6 @@ pub mod library;
 pub mod live_js;
 pub mod manifest;
 pub mod respond;
-pub mod scans;
 pub mod style_css;
 pub mod system;
 pub mod wifi;

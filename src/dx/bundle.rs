@@ -93,14 +93,20 @@ mod tests {
     fn the_browser_is_told_what_each_file_is() {
         assert_eq!(content_type("pi-dash.js"), "text/javascript; charset=utf-8");
         assert_eq!(content_type("pi-dash_bg.wasm"), "application/wasm");
-        assert_eq!(content_type("snippets/x/inline0.js"), "text/javascript; charset=utf-8");
+        assert_eq!(
+            content_type("snippets/x/inline0.js"),
+            "text/javascript; charset=utf-8"
+        );
         assert_eq!(content_type("mystery"), "application/octet-stream");
     }
 
     #[test]
     fn only_this_builds_stamp_names_a_file() {
         assert_eq!(name_of(&format!("{STAMP}/pi-dash.js")), Some("pi-dash.js"));
-        assert_eq!(name_of(&format!("{STAMP}/snippets/x/j.js")), Some("snippets/x/j.js"));
+        assert_eq!(
+            name_of(&format!("{STAMP}/snippets/x/j.js")),
+            Some("snippets/x/j.js")
+        );
         assert_eq!(name_of("an-older-stamp/pi-dash.js"), None);
         assert_eq!(name_of("pi-dash.js"), None);
     }
@@ -111,7 +117,13 @@ mod tests {
             return;
         }
         let script = script();
-        assert!(script.contains(&format!("/dx/{STAMP}/pi-dash.js")), "{script}");
-        assert!(script.contains(&format!("/dx/{STAMP}/pi-dash_bg.wasm")), "{script}");
+        assert!(
+            script.contains(&format!("/dx/{STAMP}/pi-dash.js")),
+            "{script}"
+        );
+        assert!(
+            script.contains(&format!("/dx/{STAMP}/pi-dash_bg.wasm")),
+            "{script}"
+        );
     }
 }

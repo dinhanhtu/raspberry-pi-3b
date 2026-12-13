@@ -24,6 +24,8 @@ pub mod timer;
 
 // The Pi's own half.
 #[cfg(feature = "server")]
+pub mod act;
+#[cfg(feature = "server")]
 pub mod bundle;
 #[cfg(feature = "server")]
 mod entry;
