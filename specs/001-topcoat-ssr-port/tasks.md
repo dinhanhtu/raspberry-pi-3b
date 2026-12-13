@@ -153,3 +153,25 @@ Open: **RPI-DASH-QA-025** — hardware acceptance is blocked. The Pi's LAN name 
 the host is otherwise online over Tailscale (`raspberrypi-1`). After authenticating, run
 `./deploy/deploy.sh <pi-address>`. The Python tree is still on the card at `/mnt/data/dashboard`,
 so `systemctl enable --now pi-dashboard` is the rollback.
+
+### RPI-DASH-QA-025 — hardware acceptance (done)
+
+Deployed to the Pi over Tailscale (`./deploy/deploy.sh 100.89.17.83`, armv7 musl, 3.79 MB static):
+
+- `pi-dash` enabled + active, `pi-dashboard` disabled; rollback tree still at `/mnt/data/dashboard`.
+- All six pages, every `/frag/*`, `/live.js`, `/style.css`, `/art` — 200; 0.31–1.76 s per response
+  over Tailscale.
+- Real host data: 48.3 °C, load, 753 MB free (18%), 24.8 GB free (48%), Raspberry Pi 3 Model B Rev 1.2,
+  kernel 6.18.34+rpt-rpi-v7; clock matches the Pi's `date` (GMT).
+- Library from minidlna's index: 794 tracks, 23.3 GB, 184 artists, 140 albums, 24 folder chips;
+  services minidlna/mpd/smbd active, upmpdcli inactive (matches the unit states on the box).
+- Wi-Fi panel shows the live association (SSID, address, 57% signal), card output 96% PCM,
+  Bluetooth adapter reported off with Power on available.
+- Actions ran against real hardware: queueing `Compilations` filled `/frag/queue` with 10 real tracks
+  and tags; an MPD volume change (73 → 74 → 73) appeared in `/frag/now` on the next poll; an
+  out-of-range volume produced the `volume outside 0-100` banner.
+- RSS 4.4 MB resident (`ps -C pi-dash`), against the Python server's interpreter-sized footprint.
+
+Two defects surfaced only on hardware and are fixed in `2b91b84`: the chip/list/danger/check classes
+had no CSS (folder chips rendered as one run-on paragraph), and `deploy.sh` used `enable --now`,
+which left the previously running binary serving after a rebuild — it now restarts the unit.
