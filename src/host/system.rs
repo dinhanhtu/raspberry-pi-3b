@@ -6,48 +6,13 @@ use std::net::UdpSocket;
 use std::path::Path;
 use std::time::Duration;
 
+pub use crate::model::{Disk, Memory, SystemStatus, Throttled};
+
 use crate::config::Config;
 use crate::exec;
 
 const THERMAL: &str = "/sys/class/thermal/thermal_zone0/temp";
 const THROTTLE_SYSFS: &str = "/sys/devices/platform/soc/soc:firmware/get_throttled";
-
-#[derive(Debug, Clone, Copy, Default)]
-pub struct Memory {
-    pub total: u64,
-    pub available: u64,
-    pub used: u64,
-}
-
-#[derive(Debug, Clone, Copy, Default)]
-pub struct Disk {
-    pub total: u64,
-    pub used: u64,
-    pub free: u64,
-}
-
-#[derive(Debug, Clone, Copy, Default)]
-pub struct Throttled {
-    pub undervoltage_now: bool,
-    pub freq_capped_now: bool,
-    pub throttled_now: bool,
-    pub undervoltage_ever: bool,
-    pub throttled_ever: bool,
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct SystemStatus {
-    pub hostname: String,
-    pub ip: String,
-    pub uptime: f64,
-    pub kernel: String,
-    pub model: String,
-    pub cpu_temp: Option<f64>,
-    pub load: [f64; 3],
-    pub memory: Memory,
-    pub disk: Disk,
-    pub throttled: Option<Throttled>,
-}
 
 pub fn read_text(path: &Path) -> Option<String> {
     match std::fs::read_to_string(path) {
@@ -200,6 +165,15 @@ async fn throttle_word() -> Option<u32> {
         return None;
     }
     parse_throttle(&out.text)
+}
+
+pub async fn snapshot(cfg: &Config) -> crate::model::Snapshot {
+    let (clock, day) = local_clock();
+    crate::model::Snapshot {
+        status: status(cfg).await,
+        clock,
+        day,
+    }
 }
 
 pub async fn status(cfg: &Config) -> SystemStatus {

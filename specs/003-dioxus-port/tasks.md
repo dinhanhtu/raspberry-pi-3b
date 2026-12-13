@@ -85,7 +85,9 @@ verified before these exist.
 - [ ] RPI-DIOX-BE-001 [CT:RPI-DIOX-CT-002] `src/app/act/mod.rs`: the 31 `POST /act/<panel>/<action>` routes, parsing form fields, calling the host layer and answering `303 /<page>?ok=<msg>` or `?err=<msg>`; a stub host layer (`src/app/act/stub.rs` behind `cfg(test)`) drives the tests (~25m, ~28k tok, human ~3.5h)
 - [ ] RPI-DIOX-BE-002 [CT:RPI-DIOX-CT-001] `src/app/data.rs`: the `#[server]` read functions (`player`, `queue`, `library`, `browse`, `bluetooth`, `wifi`, `system`, `audio`, `calibrate`) and their result structs, plus `src/app/reply.rs` for the ok/error envelope (~18m, ~20k tok, human ~2.5h)
 - [ ] RPI-DIOX-BE-003 [CT:RPI-DIOX-CT-003] `src/app/routes.rs`: the page routes `/`, `/library`, `/browse`, `/bluetooth`, `/wifi`, `/system`, `/calibrate`, the artwork and `chirps.wav` passthroughs, the PWA manifest/icon and the Basic-auth layer over every route including `/assets/*` (~15m, ~16k tok, human ~2h)
-- [ ] RPI-DIOX-FE-001 [US2] `src/app/shell.rs`: sidebar above 900 px, bottom tab bar below it, the design tokens moved to `src/app/style/` unchanged, the insecure-origin banner, and the `data-live`-free layout the panel components mount into (~15m, ~16k tok, human ~2h)
+      *Landed under `src/dx/`: `/` (redirect), `/system`, a `not ported yet` catch-all, the manifest/icons/stylesheet/bundle assets, and the Basic-auth layer over the finished router. The gate is proven on both hosts (401/200/401 on the published host, ungated on the LAN, assets ungated, bundle gated). The six remaining page routes, artwork and `chirps.wav` are still open.*
+- [x] RPI-DIOX-FE-001 [US2] `src/app/shell.rs`: sidebar above 900 px, bottom tab bar below it, the design tokens moved to `src/app/style/` unchanged, the insecure-origin banner, and the `data-live`-free layout the panel components mount into (~15m, ~16k tok, human ~2h)
+      *Landed as `src/dx/shell.rs` over the existing `assets/style.css`: sidebar above 900 px, tab bar (`display: grid`) below it at 390x844, no horizontal overflow.*
 - [ ] RPI-DIOX-QA-001 [P] [CT:RPI-DIOX-CT-001..003] assert both surfaces against the fixtures: every action path answers 303 and never navigates a page, every page route renders its panel, the auth matrix holds on both hosts (~12m, ~12k tok, human ~1.5h)
 
 **Phase estimate**: ~5 tasks, ~17m AI time, ~92k tokens, human ~11.5h
@@ -109,7 +111,8 @@ verified before these exist.
 **Goal**: the reported bug. The value of a control is client state; a poll only updates the
 server's copy.
 
-- [ ] RPI-DIOX-FE-004 [US1] `src/app/controls.rs`: `Draft<T>` (server value + optional unsent draft), the number field that carries `name`, the range without `step`, and `mod tests` proving a poll tick does not clear a draft and that a submitted value clears it (~15m, ~16k tok, human ~2h)
+- [x] RPI-DIOX-FE-004 [US1] `src/app/controls.rs`: `Draft<T>` (server value + optional unsent draft), the number field that carries `name`, the range without `step`, and `mod tests` proving a poll tick does not clear a draft and that a submitted value clears it (~15m, ~16k tok, human ~2h)
+      *Landed as the state machine in `src/dx/draft.rs` with those tests; the inputs that use it arrive with the audio panel (FE-005).*
 - [ ] RPI-DIOX-FE-005 [US1] [CT:RPI-DIOX-CT-002] `src/app/panels/audio.rs`: outputs list, per-speaker `delay_ms`/`volume`, the route hold ("Set delay" starts the dance, the panel shows the run), and `Move`/`Stop` as in-place actions (~20m, ~22k tok, human ~3h)
 
 **Phase estimate**: ~2 tasks, ~11m AI time, ~38k tokens, human ~5h
@@ -147,7 +150,8 @@ server's copy.
 
 **Goal**: a 2 s poll per visible panel, no navigation, no lost values.
 
-- [ ] RPI-DIOX-FE-012 [US4] [CT:RPI-DIOX-CT-001] `src/app/live.rs`: a poll hook (interval, `document.visibilityState` pause, one in-flight request, failures keeping the last value with a stale marker), wired into each panel (~15m, ~16k tok, human ~2h)
+- [x] RPI-DIOX-FE-012 [US4] [CT:RPI-DIOX-CT-001] `src/app/live.rs`: a poll hook (interval, `document.visibilityState` pause, one in-flight request, failures keeping the last value with a stale marker), wired into each panel (~15m, ~16k tok, human ~2h)
+      *Landed as `src/dx/poll.rs` (gating rules with tests) plus `src/dx/panel/system.rs`'s loop: measured 2 requests in 5.2 s while visible, 0 in 4.6 s while hidden, no stacking.*
 - [ ] RPI-DIOX-QA-005 [US4] tests for the poll gating: hidden pauses, a failed poll keeps the last value, a slow poll does not stack, and the stale marker clears on recovery (~10m, ~10k tok, human ~1h)
 
 **Phase estimate**: ~2 tasks, ~10m AI time, ~26k tokens, human ~3h

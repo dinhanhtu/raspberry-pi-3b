@@ -1,7 +1,9 @@
 // Shared view pieces. Pages and fragments are assembled from these so a card
 // looks the same on every page and there is one place to change a tone.
 
-pub mod format;
+// The display formatting is framework-free and both front-ends use it, so it
+// lives at the crate root and is re-exported here for the existing callers.
+pub(crate) use crate::format;
 
 use topcoat::Result;
 use topcoat::context::Cx;

@@ -27,6 +27,12 @@ pub fn url(name: &str) -> Option<String> {
         .then(|| format!("{}{name}", prefix()))
 }
 
+/// The name behind a request path: the `{*path}` capture of `/dx/<stamp>/<name>`
+/// still carries the stamp, and only the stamp of this build is served.
+pub fn name_of(request_path: &str) -> Option<&str> {
+    request_path.strip_prefix(STAMP)?.strip_prefix('/')
+}
+
 /// A file's bytes and the type to answer with.
 pub fn get(name: &str) -> Option<(&'static [u8], &'static str)> {
     FILES
@@ -89,6 +95,14 @@ mod tests {
         assert_eq!(content_type("pi-dash_bg.wasm"), "application/wasm");
         assert_eq!(content_type("snippets/x/inline0.js"), "text/javascript; charset=utf-8");
         assert_eq!(content_type("mystery"), "application/octet-stream");
+    }
+
+    #[test]
+    fn only_this_builds_stamp_names_a_file() {
+        assert_eq!(name_of(&format!("{STAMP}/pi-dash.js")), Some("pi-dash.js"));
+        assert_eq!(name_of(&format!("{STAMP}/snippets/x/j.js")), Some("snippets/x/j.js"));
+        assert_eq!(name_of("an-older-stamp/pi-dash.js"), None);
+        assert_eq!(name_of("pi-dash.js"), None);
     }
 
     #[test]

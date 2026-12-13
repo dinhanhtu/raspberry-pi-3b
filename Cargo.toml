@@ -19,8 +19,8 @@ topcoat = ["dep:topcoat", "host"]
 # The port. The client half is built for wasm32 with `web`, the server half for
 # the Pi with `server`; both link the same `#[server]` functions and components.
 dioxus = ["dep:dioxus"]
-web = ["dioxus", "dioxus/web"]
-server = ["dioxus", "dioxus/server", "host"]
+web = ["dioxus", "dioxus/web", "dep:gloo-timers"]
+server = ["dioxus", "dioxus/server", "host", "dep:axum"]
 # What the Pi-side binary needs whatever draws the pages. rusqlite and libc are
 # host-only: a wasm client has no filesystem index and no statvfs.
 host = ["dep:tokio", "dep:rusqlite", "dep:libc"]
@@ -35,6 +35,12 @@ serde = { version = "1", features = ["derive"] }
 rusqlite = { version = "0.37", optional = true, features = ["bundled"] }
 # statvfs for the disk tile; std has no equivalent.
 libc = { version = "0.2", optional = true }
+# The server's own routes (assets, the client bundle, auth) are axum handlers on
+# the router dioxus SSR hands back; the same major version dioxus 0.7 links.
+axum = { version = "0.8", optional = true }
+# A timer that exists in both targets: the panel's poll runs in the browser and
+# on the Pi, and `std::thread::sleep` would stall a wasm worker.
+gloo-timers = { version = "0.3", optional = true, features = ["futures"] }
 
 [profile.release]
 opt-level = "s"

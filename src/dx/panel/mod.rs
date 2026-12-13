@@ -1,0 +1,5 @@
+// One module per page. A panel owns its markup, its drafts and its poll, and
+// reaches the host only through `crate::dx::api` (reads) and `/act/*` (writes).
+
+pub mod missing;
+pub mod system;
