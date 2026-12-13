@@ -28,7 +28,7 @@ pub async fn calibrate_page(cx: &Cx) -> Result<impl View> {
                 <a class="muted small" href="/">"Back to the player"</a>
             </div>
             <p class="muted small">
-                "Each speaker is late by its own amount and the wired output can only ever wait for the slowest one, so the delays have been a guess. This measures them: the Pi plays a short chirp on the wired output and on one speaker, the phone records both copies in one take, and the gap between them is that speaker's delay."
+                "Each speaker is late by its own amount and the wired output can only ever wait for the slowest one, so the delays have been a guess. This measures them: the Pi chirps over and over on the wired output and on one speaker, the phone records every copy, and the gap between each wired copy and its speaker copy is that speaker's delay - averaged over as many chirps as the take holds."
             </p>
             <p class="muted small">
                 "Put the phone between the speakers at roughly the same distance from each, and turn both up. On the wired output the chirp is played " <span id="cal-stage">(stage.delay_ms)</span> " ms late."
@@ -55,7 +55,7 @@ pub async fn calibrate_page(cx: &Cx) -> Result<impl View> {
                     </div>
                 }
                 <p class="muted small" style="margin-top:16px">
-                    "No microphone (or no https address)? Play a chirp below and record it with any recorder app you have, keeping the phone still and the app open; then pick the recording here. Two copies must be in it."
+                    "A chirp button plays one audio file on a loop, five chirps in it with a gap between each, the same file on the wired output and on the speaker - " <a class="muted" href="/act/calibrate/chirps.wav">"chirps.wav"</a> " is that file, so you can hear what the phone is recording. A phone with a microphone measures on the second press; that press stops the chirps but not the stream, because a speaker that falls quiet drops its link and must wake again. Apply or Start over hand the outputs back. Without a microphone (or without https), chirp with a recorder app open and pick the recording below - five chirps a pass means the number is a median, not one lucky copy."
                 </p>
                 for knob in &listening {
                     <div class="row">

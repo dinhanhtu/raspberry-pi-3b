@@ -12,8 +12,9 @@
   "use strict";
 
   const RATE = 4000;
-  // A take longer than this is thinned at the start; the chirps are near it.
-  const MAX_SECONDS = 12;
+  // A take longer than this is thinned: the chirps in a stream are spread over
+  // the whole of it, and the phone has to hold the lot before it posts them.
+  const MAX_SECONDS = 30;
   // Two rounds per speaker: the first one wakes a Bluetooth link up.
   const ROUNDS = 2;
 
@@ -122,6 +123,54 @@
       });
     }
     return { blob: await stopped };
+  }
+
+  // A take that runs until the caller stops it: the same microphone as `record`,
+  // but the end is the user's second press rather than a known burst length.
+  // Answers null when the page has no microphone, so the chirps can still be
+  // played and recorded with a recorder app.
+  async function recordOpen() {
+    if (!navigator.mediaDevices) return null;
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+          channelCount: 1,
+        },
+        video: false,
+      });
+    } catch (error) {
+      say(
+        "the microphone is not available to this page (" +
+          String((error && error.name) || error) +
+          "): record the chirps with a recorder app and pick the file below",
+      );
+      return null;
+    }
+    const mime = pickMime();
+    const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+    const chunks = [];
+    recorder.ondataavailable = function (event) {
+      if (event.data && event.data.size) chunks.push(event.data);
+    };
+    const stopped = new Promise(function (resolve) {
+      recorder.onstop = function () {
+        resolve(new Blob(chunks, { type: recorder.mimeType }));
+      };
+    });
+    recorder.start();
+    return {
+      async stop() {
+        if (recorder.state !== "inactive") recorder.stop();
+        stream.getTracks().forEach(function (track) {
+          track.stop();
+        });
+        return stopped;
+      },
+    };
   }
 
   // Decode a take to mono i16 at RATE. The chirp lives below 2 kHz, so the
@@ -352,20 +401,100 @@
 
   if (go) go.addEventListener("click", run);
   if (apply) apply.addEventListener("click", commit);
+  // Measure a recording the phone made while the chirps ran, and keep the delay
+  // it holds: the Pi answers with the median of every chirp in the take and how
+  // many that was.
+  async function measureTake(label, blob) {
+    const pcm = await decode(blob);
+    if (pcm.length < RATE) {
+      throw new Error("the take is too short to hold a chirp: chirp for a little longer");
+    }
+    const reply = await post("/act/calibrate/measure", {
+      label: label,
+      rate: RATE,
+      samples: Array.from(pcm),
+    });
+    if (!reply.ok) throw new Error(reply.err || "the recording was not readable");
+    const row = rows.find(function (node) {
+      return node.getAttribute("data-cal-label") === label;
+    });
+    if (row) row.dataset.delta = String(reply.delta_ms);
+    state(label, Math.round(reply.delta_ms) + " ms late");
+    say(
+      label +
+        " arrives " +
+        Math.round(reply.delta_ms) +
+        " ms after the wired output, the median of " +
+        reply.chirps +
+        (reply.chirps === 1 ? " chirp" : " chirps") +
+        " (" +
+        Math.round(reply.arrivals_ms[0]) +
+        " and " +
+        Math.round(reply.arrivals_ms[1]) +
+        " ms into the take). The longer you chirp, the tighter the number.",
+    );
+  }
+
+  // Chirping runs until the button is pressed again, and the phone records the
+  // whole time: a stream of chirps answers every reading the recording holds, so
+  // one missed copy cannot become the delay.
+  let chirping = null;
+
+  async function stopChirps() {
+    const current = chirping;
+    chirping = null;
+    if (!current) return null;
+    current.button.textContent = "Chirp " + current.label;
+    await post("/act/calibrate/chirps/stop", {});
+    if (!current.take) {
+      state(current.label, "—");
+      say("chirps stopped. Pick the recording below to measure it.");
+      return null;
+    }
+    return { label: current.label, blob: await current.take.stop() };
+  }
+
   document.querySelectorAll("[data-cal-play]").forEach(function (button) {
     button.addEventListener("click", async function () {
       const label = button.getAttribute("data-cal-play");
       try {
+        if (chirping && chirping.label === label) {
+          const take = await stopChirps();
+          if (take) await measureTake(label, take.blob);
+          return;
+        }
+        const other = await stopChirps();
+        if (other) await measureTake(other.label, other.blob);
         const begin = await ensureRun();
         if (begin && begin.playing) {
           say("the player is stopped for the run and resumed on Apply.");
         }
         const solo = await post("/act/calibrate/solo", { label: label });
         if (!solo.ok) throw new Error(solo.err || "the speaker could not be soloed");
-        const reply = await post("/act/calibrate/play", { label: label });
-        if (!reply.ok) throw new Error(reply.err || "the chirp was not played");
+        const take = await recordOpen();
+        const reply = await post("/act/calibrate/chirps/start", { label: label });
+        if (!reply.ok) {
+          if (take) await take.stop();
+          throw new Error(reply.err || "the chirps did not start");
+        }
+        chirping = { label: label, button: button, take: take };
+        button.textContent = "Stop " + label;
+        state(label, "chirping");
+        const wake = Math.round((reply.wake_ms || 0) / 1000);
+        const file = Math.round((reply.file_ms || 0) / 1000);
         say(
-          "chirp playing on " + label + " for " + Math.round(reply.burst_ms) + " ms.",
+          (wake
+            ? label + " is waking: the first chirp comes after " + wake + " s. "
+            : "") +
+            "Playing the chirp file: " +
+            (reply.chirps || 5) +
+            " chirps " +
+            (Math.round(reply.period_ms / 100) / 10) +
+            " s apart, " +
+            file +
+            " s a pass, on a loop until you press Stop. " +
+            label +
+            " keeps playing silence after that, so it stays awake.",
         );
       } catch (error) {
         say(String(error && error.message ? error.message : error));

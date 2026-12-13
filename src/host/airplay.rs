@@ -48,6 +48,8 @@ pub const SENDER_STATE: &str = "/run/pi-dash/airplay.state";
 /// A marker whose audio stopped arriving (receiver crashed) is not trusted
 /// forever.
 const NO_DATA: Duration = Duration::from_secs(3);
+/// How long a burst waits for its outputs to open before going out anyway.
+const OPEN_WAIT: Duration = Duration::from_secs(4);
 /// A sink that has taken nothing for this long is treated as gone.
 const STALL: Duration = Duration::from_secs(3);
 /// Time the delay stage gets to drop the card after `shape::release()`.
@@ -120,31 +122,93 @@ static INNER: OnceLock<Arc<Inner>> = OnceLock::new();
 /// A burst waiting to be played in place of the receiver: the calibration's
 /// chirp, which is the one sound this process makes on purpose.
 struct Burst {
-    frames: Vec<u8>,
-    pos: usize,
-    /// When the first chunk went out; the pace is measured from here so a
-    /// rounding error cannot accumulate over a two-second burst.
+    /// Written once before the repeating part, or the whole burst when nothing
+    /// repeats.
+    head: Vec<u8>,
+    /// The pattern written over and over after the head, empty for one burst.
+    body: Vec<u8>,
+    /// Bytes of `head` written so far.
+    head_done: usize,
+    /// Frames of `body` written so far, wrapped at its length.
+    body_frames: u64,
+    /// Frames written in total, which is what paces the stream; a rounding
+    /// error cannot accumulate over a burst that never ends.
+    sent: u64,
+    /// When the first chunk went out.
     started: Option<Instant>,
+    /// When the burst was queued: a sink that is still opening gets this long
+    /// to come up before the chirp goes out without it.
+    queued: Instant,
+    /// When the stream was last handed something to say. Silence is a thing to
+    /// say, so a page that stops chirping still tells the router it is there;
+    /// this is what [`HOLD_MAX`] is measured from.
+    touched: Instant,
 }
 
 static BURST: Mutex<Option<Burst>> = Mutex::new(None);
 static TESTING: AtomicBool = AtomicBool::new(false);
+/// Since when the outputs have been fed without a gap, if they have.
+static WARM: Mutex<Option<Instant>> = Mutex::new(None);
+/// How long a stream with nothing new asked of it keeps the outputs before it
+/// hands them back: a page left open on a measurement must not keep a Bluetooth
+/// speaker playing silence for the rest of the day.
+const HOLD_MAX: Duration = Duration::from_secs(600);
 
-/// Hand the router a burst to play instead of the receiver: it takes the
-/// outputs the way a sender's session does, and the receiver's silence is
-/// dropped for as long as it runs. A second call replaces a burst still going.
-pub fn inject(frames: Vec<u8>) -> Result<(), String> {
-    if frames.len() % shape::FRAME != 0 {
+/// Hand the router something to play instead of the receiver: it takes the
+/// outputs the way a sender's session does, plays `head` once and then `body`
+/// over and over, until [`stop`] or [`HOLD_MAX`] with nothing more asked of it.
+///
+/// It never ends by itself, and that is the point: a burst that runs out hands
+/// the outputs back, a Bluetooth speaker that has gone quiet drops its link and
+/// has to wake again for the next chirp. A caller that wants a gap puts silence
+/// in `body` instead of letting the stream stop, and gets a warm link back. A
+/// second call replaces a stream still going.
+pub fn stream(head: Vec<u8>, body: Vec<u8>) -> Result<(), String> {
+    if body.is_empty() {
+        return Err("a stream needs a body to repeat".into());
+    }
+    if head.len() % shape::FRAME != 0 || body.len() % shape::FRAME != 0 {
         return Err("the burst is not whole frames".into());
     }
     let mut slot = BURST.lock().map_err(|_| "the burst slot is poisoned")?;
     *slot = Some(Burst {
-        frames,
-        pos: 0,
+        head,
+        body,
+        head_done: 0,
+        body_frames: 0,
+        sent: 0,
         started: None,
+        queued: Instant::now(),
+        touched: Instant::now(),
     });
     TESTING.store(true, Ordering::Relaxed);
+    if let Ok(mut warm) = WARM.lock()
+        && warm.is_none()
+    {
+        *warm = Some(Instant::now());
+    }
     Ok(())
+}
+
+/// Stop the stream and hand the outputs back to the receiver. Returns whether
+/// anything was playing.
+pub fn stop() -> bool {
+    let Ok(mut slot) = BURST.lock() else {
+        return false;
+    };
+    let was = slot.take().is_some();
+    TESTING.store(false, Ordering::Relaxed);
+    if let Ok(mut warm) = WARM.lock() {
+        *warm = None;
+    }
+    was
+}
+
+/// How long the router has been streaming without a gap. A speaker that has been
+/// fed that whole time is already awake, so its next chirp needs no wake.
+pub fn warm_for() -> Option<Duration> {
+    let warm = *WARM.lock().ok()?.as_ref()?;
+    Some(warm.elapsed())
 }
 
 /// Whether a burst is queued or going out. The panel greys out playback while
@@ -156,23 +220,50 @@ pub fn testing() -> bool {
 /// The next slice of the queued burst, paced so it plays at realtime: every
 /// sink holds a bounded window and drops what overruns it, so a burst written
 /// faster than it plays would lose its chirp.
-fn burst_chunk() -> Option<Vec<u8>> {
+fn burst_chunk(all_open: bool) -> Option<Vec<u8>> {
     let mut slot = BURST.lock().ok()?;
     let burst = slot.as_mut()?;
+    // A player that is still opening would take the chirp as silence it never
+    // heard: wait for every output, but not forever - a Bluetooth speaker that
+    // is switched off must not hold the burst past the phone's recording.
+    if burst.started.is_none() && !all_open && burst.queued.elapsed() < OPEN_WAIT {
+        return None;
+    }
+    // A stream nobody has added to for ten minutes is a page that was left
+    // open: give the outputs back rather than hold a speaker awake for it.
+    if burst.touched.elapsed() > HOLD_MAX {
+        *slot = None;
+        TESTING.store(false, Ordering::Relaxed);
+        if let Ok(mut warm) = WARM.lock() {
+            *warm = None;
+        }
+        return None;
+    }
     let started = *burst.started.get_or_insert_with(Instant::now);
-    let frames = (burst.pos / shape::FRAME) as u64;
-    let due = started + Duration::from_micros(frames * 1_000_000 / u64::from(shape::RATE));
+    let due = started + Duration::from_micros(burst.sent * 1_000_000 / u64::from(shape::RATE));
     let now = Instant::now();
     if due > now {
         thread::sleep(due - now);
     }
-    let take = CHUNK.min(burst.frames.len() - burst.pos);
-    let out = burst.frames[burst.pos..burst.pos + take].to_vec();
-    burst.pos += take;
-    if burst.pos >= burst.frames.len() {
-        *slot = None;
-        TESTING.store(false, Ordering::Relaxed);
-    }
+    // One region per chunk, so the head-to-body seam is a chunk boundary and the
+    // wrap is a whole number of frames: both lengths are.
+    let out = if burst.head_done < burst.head.len() {
+        let take = CHUNK.min(burst.head.len() - burst.head_done);
+        let out = burst.head[burst.head_done..burst.head_done + take].to_vec();
+        burst.head_done += take;
+        out
+    } else if !burst.body.is_empty() {
+        let start = (burst.body_frames as usize * shape::FRAME) % burst.body.len();
+        let take = CHUNK.min(burst.body.len() - start);
+        let out = burst.body[start..start + take].to_vec();
+        burst.body_frames += (take / shape::FRAME) as u64;
+        out
+    } else {
+        // Only reachable with an empty body, which `stream` refuses: a stream
+        // always has something to say, so this never ends one.
+        return None;
+    };
+    burst.sent += (out.len() / shape::FRAME) as u64;
     Some(out)
 }
 
@@ -304,6 +395,12 @@ fn session(inner: &Inner, route: &Route, capture: &mut Child) {
         // be all there is: with no sender the loopback hands over no data at
         // all, so a burst that waited for a capture read would never play.
         if !streaming && (pending || sender) {
+            if pending {
+                // A burst is the only thing that needs a Bluetooth speaker awake
+                // and connected; the receiver's stream is the panel's problem,
+                // and a link that is up stays up.
+                wake_links(inner, route);
+            }
             preempt(route);
             inner.streaming.store(true, Ordering::Relaxed);
             record(inner, None);
@@ -312,7 +409,17 @@ fn session(inner: &Inner, route: &Route, capture: &mut Child) {
         // While a burst runs its own frames replace the capture: the receiver
         // is silent then, and its pause is not the outputs going quiet.
         let chunk = if pending {
-            burst_chunk()
+            // A player that is still opening takes no frames, and the chirp it
+            // misses is the one the phone was told to listen for: bring every
+            // output the burst is meant for up before the first chunk goes out.
+            let mut open = wired.ensure(inner).is_some();
+            for ((sink, live), name) in bt.iter_mut().zip(&inner.bt).zip(&inner.labels) {
+                if sinks::get(name).enabled && sink.ensure(inner).is_none() {
+                    live.store(false, Ordering::Relaxed);
+                    open = false;
+                }
+            }
+            burst_chunk(open)
         } else {
             read_capture(&mut source, &mut carry)
         };
@@ -500,7 +607,11 @@ impl Sink {
     /// Drop a player that has not taken a frame in `STALL`, so a dead A2DP link
     /// is re-opened rather than fed forever.
     fn poll(&mut self, live: &AtomicBool, inner: &Inner) {
-        if !self.pending.is_empty() && self.progressed.elapsed() > STALL {
+        if stalled(
+            testing(),
+            self.pending.is_empty(),
+            self.progressed.elapsed(),
+        ) {
             let device = self.device.clone();
             self.close(live);
             record(inner, Some(format!("{device}: stalled, re-opening")));
@@ -512,7 +623,7 @@ impl Sink {
             if matches!(running.try_wait(), Ok(Some(_)) | Err(_)) {
                 // `aplay` execs fine and only then fails to open the device, so
                 // a spawn that "succeeded" says nothing; its exit is the signal.
-                stop(&mut self.child);
+                stop_child(&mut self.child);
                 self.pending.clear();
                 self.next_open = Instant::now() + REOPEN;
                 if self.device == "default" {
@@ -548,7 +659,7 @@ impl Sink {
     }
 
     fn close(&mut self, live: &AtomicBool) {
-        stop(&mut self.child);
+        stop_child(&mut self.child);
         self.pending.clear();
         // A new session starts its delay line over rather than replaying what
         // the last one left buffered.
@@ -576,10 +687,67 @@ fn end(wired: &mut Sink, bt: &mut [Sink], inner: &Inner) {
     }
 }
 
-fn stop(child: &mut Option<Child>) {
+fn stop_child(child: &mut Option<Child>) {
     if let Some(mut running) = child.take() {
         let _ = running.kill();
         let _ = running.wait();
+    }
+}
+
+/// One `bluetoothctl` call with a deadline of its own. The tool waits on the
+/// controller far longer than a burst can afford, so the child is killed rather
+/// than waited for; its reply is the only thing anyone wants back.
+fn bt(args: &[&str], limit: Duration) -> Option<String> {
+    let mut child = Command::new("bluetoothctl")
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let deadline = Instant::now() + limit;
+    while child.try_wait().ok()?.is_none() {
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    let mut out = String::new();
+    child.stdout.take()?.read_to_string(&mut out).ok()?;
+    Some(out)
+}
+
+/// Bring an enabled speaker's link up before a burst. A speaker that went to
+/// sleep, or that the controller dropped while nothing played to it, has no
+/// transport at all: `aplay` then fails to open its `bluealsa` PCM and the burst
+/// plays to a device that is not there. The panel says "not open" and the
+/// speaker makes only the click of an amplifier hoping for audio.
+fn wake_links(inner: &Inner, route: &Route) {
+    for entry in &route.bt {
+        if !sinks::get(&label(entry)).enabled {
+            continue;
+        }
+        let device = device_of(entry);
+        let Some(mac) = device
+            .split("DEV=")
+            .nth(1)
+            .and_then(|rest| rest.split(',').next())
+        else {
+            continue;
+        };
+        let mac = mac.trim();
+        let info = bt(&["info", mac], Duration::from_secs(4)).unwrap_or_default();
+        if info.contains("Connected: yes") {
+            continue;
+        }
+        match bt(&["connect", mac], Duration::from_secs(8)) {
+            Some(reply) if reply.contains("Connection successful") => {
+                record(inner, Some(format!("{mac}: reconnected for the burst")));
+            }
+            _ => record(inner, Some(format!("{mac}: not connected"))),
+        }
     }
 }
 
@@ -627,6 +795,15 @@ fn align(carry: &mut Vec<u8>, read: &[u8]) -> Option<Vec<u8>> {
     let out = carry[..aligned].to_vec();
     carry.drain(..aligned);
     Some(out)
+}
+
+/// Whether a sink has to be torn down and re-opened. A burst in flight is not
+/// evidence of a dead link: a Bluetooth speaker that is still waking takes
+/// nothing for seconds, and closing its player would end the A2DP transport and
+/// restart the very wake the burst is waiting out. Anything else that stopped
+/// taking frames while it still held a backlog is a link that has gone.
+fn stalled(burst: bool, pending_empty: bool, waited: Duration) -> bool {
+    !burst && !pending_empty && waited > STALL
 }
 
 /// Whether the receiver currently has a sender session, per its own hooks.
@@ -808,5 +985,74 @@ mod tests {
         let status = Status::idle();
         assert!(!status.running);
         assert!(!status.streaming);
+    }
+
+    /// A sleeping Bluetooth speaker takes nothing until it wakes, and the
+    /// watchdog must not close its player for that: the close would end the
+    /// A2DP transport and the speaker would start waking again.
+    #[test]
+    fn a_burst_in_flight_is_never_a_stalled_sink() {
+        assert!(
+            !stalled(true, false, STALL * 10),
+            "a waking speaker is not dead"
+        );
+        assert!(
+            !stalled(false, true, STALL * 10),
+            "an idle sink holds nothing"
+        );
+        assert!(
+            stalled(false, false, STALL * 2),
+            "a backlog nobody takes is dead"
+        );
+    }
+
+    /// A chirp written while a player is still opening is silence that player
+    /// never heard, so the burst holds its first chunk until every output is
+    /// up. Everything after that plays regardless.
+    #[test]
+    fn a_stream_waits_for_its_outputs_then_wraps_until_stopped() {
+        // One test for all of it, because the slot is one process-wide and the
+        // tests run on several threads.
+        let head = vec![0u8; shape::FRAME];
+        let body = vec![1u8; shape::FRAME * 2];
+        stream(head.clone(), body.clone()).expect("stream");
+        assert!(
+            burst_chunk(false).is_none(),
+            "the chirp went out before the outputs were up"
+        );
+        assert_eq!(
+            burst_chunk(true).as_deref(),
+            Some(&head[..]),
+            "the head plays once the outputs are up"
+        );
+        // The head is done and the body keeps coming: a stream that ended here
+        // would hand the outputs back and put a Bluetooth speaker to sleep.
+        for _ in 0..3 {
+            assert_eq!(
+                burst_chunk(true).as_deref(),
+                Some(&body[..]),
+                "the body wraps"
+            );
+        }
+        assert!(testing(), "a stream is still going");
+        assert!(
+            warm_for().is_some(),
+            "the outputs have been fed without a gap"
+        );
+        assert!(
+            stream(Vec::new(), Vec::new()).is_err(),
+            "a stream needs a body to repeat"
+        );
+        assert!(stop(), "stop finds the stream it started");
+        assert!(
+            burst_chunk(true).is_none(),
+            "a stopped stream writes nothing"
+        );
+        assert!(!testing());
+        assert!(
+            warm_for().is_none(),
+            "a stopped stream has fed nobody since"
+        );
+        assert!(!stop(), "there is nothing left to stop");
     }
 }

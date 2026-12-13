@@ -32,6 +32,14 @@ const HIGH_HZ: f64 = 1_600.0;
 /// before the chirp enters it and drained after, or the copy never leaves it:
 /// a delay shorter than the signal swallows the whole signal.
 pub const MARGIN_MS: u32 = 700;
+/// A Bluetooth speaker whose link has only just been opened takes seconds
+/// before it reproduces anything: its amplifier wakes and the codec starts
+/// while the first frames are dropped without a sound. The chirp therefore sits
+/// this far behind the head of the burst, so the speaker is already playing when
+/// it arrives instead of the chirp being what wakes it. Measured on an HOCO
+/// HC35: five to ten seconds after the transport opens, so this leaves the
+/// speaker a couple of seconds to spare.
+pub const WAKE_MS: u32 = 12_000;
 /// Peak of the chirp in the burst, well below clipping so two speakers plus
 /// room gain still fit.
 const AMPLITUDE: f32 = 0.5;
@@ -74,6 +82,23 @@ fn silence(ms: u32, out: &mut Vec<u8>) {
     out.resize(out.len() + frames * shape::FRAME, 0);
 }
 
+/// The tone a stream plays when it has nothing to say. A Bluetooth speaker
+/// treats digital zeros as silence and drops its amplifier after a few seconds,
+/// then clicks back on when the chirp's copy arrives - the noise heard between
+/// the wired chirp and the speaker's. Twenty-five hertz is under what a small
+/// driver reproduces and two octaves under the chirp, so it is nothing to a
+/// listener and nothing to the measurement, but it is not zeros.
+const KEEPALIVE_HZ: f64 = 25.0;
+const KEEPALIVE_LEVEL: f32 = 0.02;
+
+fn keepalive(ms: u32, out: &mut Vec<u8>) {
+    let frames = (u64::from(shape::RATE) * u64::from(ms) / 1_000) as usize;
+    let step = std::f64::consts::TAU * KEEPALIVE_HZ / f64::from(shape::RATE);
+    for index in 0..frames {
+        push_frame(out, ((index as f64 * step).sin() as f32) * KEEPALIVE_LEVEL);
+    }
+}
+
 fn push_frame(out: &mut Vec<u8>, value: f32) {
     let sample = (value.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16;
     let bytes = sample.to_le_bytes();
@@ -85,11 +110,15 @@ fn push_frame(out: &mut Vec<u8>, value: f32) {
 /// stereo S16_LE at the card's rate. `hold_ms` is the longest delay the burst
 /// passes on its way to a speaker, so the lead primes every delay line and the
 /// tail drains it.
-pub fn burst(hold_ms: u32) -> Vec<u8> {
-    let hold = hold_ms.min(shape::MAX_DELAY_MS) + MARGIN_MS;
-    let frames = u64::from(shape::RATE) * u64::from(2 * hold + CHIRP_MS) / 1_000;
+pub fn burst(hold_ms: u32, wake_ms: u32) -> Vec<u8> {
+    let hold = hold_of(hold_ms);
+    // The time in front of the chirp clears the longest wait it has: the delay
+    // lines it must fill, or the speaker's wake, whichever is longer - spent on
+    // both at once is time on a speaker already awake.
+    let lead = hold.max(wake_ms);
+    let frames = u64::from(shape::RATE) * u64::from(lead + CHIRP_MS + hold) / 1_000;
     let mut out = Vec::with_capacity((frames as usize + 2) * shape::FRAME);
-    silence(hold, &mut out);
+    keepalive(lead, &mut out);
     for value in sweep(shape::RATE, CHIRP_MS) {
         push_frame(&mut out, value * AMPLITUDE);
     }
@@ -97,10 +126,104 @@ pub fn burst(hold_ms: u32) -> Vec<u8> {
     out
 }
 
+/// Silence one delay line needs on either side of the chirp, capped at the
+/// longest delay the router can set.
+fn hold_of(hold_ms: u32) -> u32 {
+    hold_ms.min(shape::MAX_DELAY_MS) + MARGIN_MS
+}
+
 /// How long [`burst`] plays for, which is how long the phone has to keep
 /// recording.
-pub fn burst_ms(hold_ms: u32) -> u32 {
-    2 * (hold_ms.min(shape::MAX_DELAY_MS) + MARGIN_MS) + CHIRP_MS
+pub fn burst_ms(hold_ms: u32, wake_ms: u32) -> u32 {
+    let hold = hold_of(hold_ms);
+    hold.max(wake_ms) + CHIRP_MS + hold
+}
+
+/// Gap between chirps in a repeating stream. Longer than the longest delay the
+/// router can be asked for, so a speaker's copy of one chirp always arrives
+/// before the next chirp starts and every pair of copies stays adjacent.
+pub fn loop_gap_ms() -> u32 {
+    shape::MAX_DELAY_MS + MARGIN_MS + 200
+}
+
+/// Chirps in one file. Five copies survive a reflection or a dropped frame and
+/// still leave a median, and the file stays a file: a few hundred kilobytes.
+pub const CHIRPS_PER_FILE: u32 = 5;
+
+/// The file's frames: five copies of a gap and a chirp, as stereo S16_LE at the
+/// card's rate. Played on a loop it is one continuous stream, which is what a
+/// speaker wants - a burst that ends makes it go quiet and drop its link.
+pub fn chirp_file() -> Vec<u8> {
+    let gap = loop_gap_ms();
+    let mut out = Vec::new();
+    for _ in 0..CHIRPS_PER_FILE {
+        keepalive(gap, &mut out);
+        for value in sweep(shape::RATE, CHIRP_MS) {
+            push_frame(&mut out, value * AMPLITUDE);
+        }
+    }
+    out
+}
+
+/// How long one pass of the file plays for: the phone's take hears this many
+/// chances to measure the speaker.
+pub fn chirp_file_ms() -> u32 {
+    CHIRPS_PER_FILE * loop_period_ms()
+}
+
+/// The same five chirps as a WAV file a player opens: it is the file the router
+/// streams, with the header a player needs to take it for one.
+pub fn chirp_wav(wake_ms: u32) -> Vec<u8> {
+    let mut frames = Vec::new();
+    // The speaker's wake, once, before the file proper - the lead of the stream,
+    // on the same keepalive tone so the file sounds like what the router plays.
+    keepalive(wake_ms.saturating_sub(loop_gap_ms()), &mut frames);
+    frames.extend_from_slice(&chirp_file());
+    let data = u32::try_from(frames.len()).unwrap_or(u32::MAX);
+    let mut out = Vec::with_capacity(44 + frames.len());
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36 + data).to_le_bytes());
+    out.extend_from_slice(b"WAVEfmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    out.extend_from_slice(&((shape::FRAME / 2) as u16).to_le_bytes()); // channels
+    out.extend_from_slice(&shape::RATE.to_le_bytes()); // samples per second
+    out.extend_from_slice(&(shape::RATE * (shape::FRAME / 2) as u32).to_le_bytes()); // bytes
+    out.extend_from_slice(&(shape::FRAME as u16).to_le_bytes()); // bytes a frame
+    out.extend_from_slice(&16u16.to_le_bytes()); // bits a sample
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data.to_le_bytes());
+    out.extend_from_slice(&frames);
+    out
+}
+
+/// A stream that chirps until it is stopped: `head` is the silence before the
+/// first chirp - the speaker's wake, or the plain gap when that is longer - and
+/// `body` is the file, played over and over.
+pub fn loop_chirps(wake_ms: u32) -> (Vec<u8>, Vec<u8>) {
+    let mut head = Vec::new();
+    keepalive(wake_ms.saturating_sub(loop_gap_ms()), &mut head);
+    (head, chirp_file())
+}
+
+/// When the first chirp of a repeating stream arrives, and how far apart the
+/// chirps are after that.
+pub fn loop_first_ms(wake_ms: u32) -> u32 {
+    loop_gap_ms().max(wake_ms)
+}
+
+pub fn loop_period_ms() -> u32 {
+    loop_gap_ms() + CHIRP_MS
+}
+
+/// One second of the keepalive tone as the router's own frames. A stream plays
+/// this between chirps instead of ending, so a Bluetooth speaker is never quiet
+/// long enough to drop its link, and never hears zeros long enough to drop its
+/// amplifier and click back on for the next chirp.
+pub fn hold_frames() -> Vec<u8> {
+    let mut out = Vec::new();
+    keepalive(1_000, &mut out);
+    out
 }
 
 /// Average the recording down to [`RATE`]. The chirp has nothing above 2 kHz,
@@ -129,16 +252,6 @@ fn resample(samples: &[i16], rate: u32) -> Vec<f32> {
         .collect()
 }
 
-fn argmax(score: &[f32]) -> usize {
-    let mut best = 0;
-    for (index, value) in score.iter().enumerate() {
-        if *value > score[best] {
-            best = index;
-        }
-    }
-    best
-}
-
 /// Where a peak really sits between two samples. Without this a copy lands on
 /// the nearest 250 us step, which is still fine, but the difference of two
 /// rounded copies is coarser than the measurement deserves.
@@ -156,21 +269,13 @@ fn refine(score: &[f32], index: usize) -> f32 {
     index as f32 + 0.5 * (left - right) / curve
 }
 
-/// Where the two copies of the chirp arrived, in milliseconds from the start of
-/// the recording. The wired copy is first.
-pub fn arrivals(samples: &[i16], rate: u32) -> Result<[f32; 2], String> {
-    if !RATES.contains(&rate) {
-        return Err(format!("unsupported recording rate {rate}"));
-    }
-    let signal = resample(samples, rate);
-    let template = template();
-    if signal.len() < template.len() * 2 {
-        return Err("the recording is shorter than the chirp".into());
-    }
+/// The chirp's projection under every window of the signal, and the norm a
+/// perfect copy scores. Projection magnitude over the signal's own energy under
+/// the window: loud music cannot outvote the chirp by being loud, only by
+/// matching it - which is also why a quiet speaker scores like a loud one.
+fn scores(signal: &[f32], template: &[f32]) -> (Vec<f32>, f64) {
     let span = template.len();
     let windows = signal.len() - span + 1;
-    // Projection magnitude over the signal's own energy under the window: loud
-    // music cannot outvote the chirp by being loud, only by matching it.
     let norm: f64 = template
         .iter()
         .map(|value| f64::from(*value) * f64::from(*value))
@@ -194,23 +299,70 @@ pub fn arrivals(samples: &[i16], rate: u32) -> Result<[f32; 2], String> {
             .sum();
         score[lag] = (sum.abs() / energy.sqrt().max(1e-9)) as f32;
     }
-    let first = argmax(&score);
-    if score[first] < FLOOR * norm as f32 {
+    (score, norm)
+}
+
+/// Every pair of copies in the recording, as arrival times in milliseconds from
+/// its start, the wired copy of a pair first. A stream of chirps gives one pair
+/// per chirp, which is what makes a run an average instead of one reading.
+pub fn pairs(samples: &[i16], rate: u32) -> Result<Vec<[f32; 2]>, String> {
+    if !RATES.contains(&rate) {
+        return Err(format!("unsupported recording rate {rate}"));
+    }
+    let signal = resample(samples, rate);
+    let template = template();
+    if signal.len() < template.len() * 2 {
+        return Err("the recording is shorter than the chirp".into());
+    }
+    let (score, norm) = scores(&signal, &template);
+    let floor = FLOOR * norm as f32;
+    // One copy is one peak: the loudest window over a gap-wide radius, above the
+    // floor, and the first window of a plateau of equal ones.
+    let radius = (RATE * GAP_MS / 1_000).max(1) as usize;
+    let mut found: Vec<usize> = Vec::new();
+    for lag in 0..score.len().saturating_sub(1) {
+        if score[lag] < floor {
+            continue;
+        }
+        let from = lag.saturating_sub(radius);
+        let to = (lag + radius + 1).min(score.len());
+        if score[from..to].iter().any(|value| *value > score[lag]) {
+            continue;
+        }
+        if score[from..lag].iter().any(|value| *value == score[lag]) {
+            continue;
+        }
+        found.push(lag);
+    }
+    if found.is_empty() {
         return Err("no chirp in the recording: is the phone's microphone open?".into());
     }
-    let gap = (RATE * GAP_MS / 1_000) as usize;
-    let second = (0..windows)
-        .filter(|lag| lag.abs_diff(first) >= gap)
-        .max_by(|left, right| score[*left].total_cmp(&score[*right]));
-    let Some(second) = second else {
-        return Err("only one copy of the chirp was heard: is the speaker on?".into());
-    };
-    if score[second] < score[first] * TWIN {
-        return Err("only one copy of the chirp was heard: is the speaker on?".into());
+    let times: Vec<f32> = found
+        .iter()
+        .map(|lag| refine(&score, *lag) * 1_000.0 / RATE as f32)
+        .collect();
+    // A pair is a copy and the one after it, as long as a speaker could have put
+    // it there. The repeats are spaced wider than that, so pairs never
+    // interleave and pairing adjacent peaks is what pairs them.
+    let limit = (shape::MAX_DELAY_MS + CHIRP_MS) as f32;
+    let mut pairs: Vec<[f32; 2]> = Vec::new();
+    let mut index = 0;
+    while index + 1 < found.len() {
+        let late = times[index + 1] - times[index];
+        let ratio = score[found[index + 1]] / score[found[index]].max(1e-9);
+        if late >= GAP_MS as f32 && late <= limit && ratio >= TWIN {
+            pairs.push([times[index], times[index + 1]]);
+            index += 2;
+        } else {
+            index += 1;
+        }
     }
-    let a = refine(&score, first) * 1_000.0 / RATE as f32;
-    let b = refine(&score, second) * 1_000.0 / RATE as f32;
-    Ok(if a <= b { [a, b] } else { [b, a] })
+    if pairs.is_empty() {
+        return Err(
+            "only one copy of the chirp was heard: is the speaker on, and is its volume up?".into(),
+        );
+    }
+    Ok(pairs)
 }
 
 /// What a run found: the delay the wired output needs and the delay each
@@ -419,6 +571,14 @@ pub fn cancel() -> bool {
 mod tests {
     use super::*;
 
+    /// Every frame under the keepalive's own level: audible as nothing, and to
+    /// the measurement nothing either.
+    fn quiet(frames: &[u8]) -> bool {
+        frames
+            .chunks_exact(2)
+            .all(|sample| i16::from_le_bytes([sample[0], sample[1]]).unsigned_abs() < 1_500)
+    }
+
     fn knob(label: &str, enabled: bool) -> sinks::SinkShape {
         sinks::SinkShape {
             label: label.to_string(),
@@ -486,16 +646,29 @@ mod tests {
     #[test]
     fn the_burst_is_lead_chirp_tail() {
         let chirp = (u64::from(shape::RATE) * u64::from(CHIRP_MS) / 1_000) as usize;
-        for hold in [0, 300, 1_300, 3_000] {
-            let frames = burst(hold);
+        for (hold, wake) in [(0, 0), (300, 0), (1_300, 0), (3_000, 0), (650, WAKE_MS)] {
+            let frames = burst(hold, wake);
             assert_eq!(frames.len() % shape::FRAME, 0);
             assert_eq!(
                 frames.len() / shape::FRAME,
-                (u64::from(shape::RATE) * u64::from(burst_ms(hold)) / 1_000) as usize
+                (u64::from(shape::RATE) * u64::from(burst_ms(hold, wake)) / 1_000) as usize
             );
-            // Lead and tail are silence; the chirp sits in the middle.
-            let lead = (u64::from(shape::RATE) * u64::from(hold + MARGIN_MS) / 1_000) as usize;
-            assert!(frames[..lead * shape::FRAME].iter().all(|byte| *byte == 0));
+            // Lead and tail are quiet; the chirp sits in the middle, and a
+            // woken speaker gets its extra quiet in front of it. The lead is the
+            // keepalive tone rather than zeros, so the speaker's amplifier does
+            // not sleep and click back on under the chirp.
+            let lead =
+                (u64::from(shape::RATE) * u64::from((hold + MARGIN_MS).max(wake)) / 1_000) as usize;
+            assert!(
+                quiet(&frames[..lead * shape::FRAME]),
+                "the lead is not quiet"
+            );
+            if lead > 0 {
+                assert!(
+                    frames[..lead * shape::FRAME].iter().any(|byte| *byte != 0),
+                    "the lead is zeros, and a speaker reads zeros as silence"
+                );
+            }
             let middle = &frames[lead * shape::FRAME..(lead + chirp) * shape::FRAME];
             assert!(middle.iter().any(|byte| *byte != 0));
             let tail = &frames[(lead + chirp) * shape::FRAME..];
@@ -513,7 +686,7 @@ mod tests {
             (100, 2_400),
         ] {
             let samples = recording(at, gap, RATE);
-            let found = arrivals(&samples, RATE).expect("two copies");
+            let found = pairs(&samples, RATE).expect("two copies")[0];
             let measured = found[1] - found[0];
             assert!(
                 (measured - gap as f32).abs() <= 3.0,
@@ -525,10 +698,10 @@ mod tests {
 
     #[test]
     fn a_faster_recording_measures_the_same_gap() {
-        let baseline = arrivals(&recording(200, 420, RATE), RATE).expect("at the working rate");
+        let baseline = pairs(&recording(200, 420, RATE), RATE).expect("at the working rate")[0];
         for rate in [8_000, 16_000, 48_000] {
-            let found = arrivals(&recording(200, 420, rate), rate)
-                .unwrap_or_else(|err| panic!("{rate}: {err}"));
+            let found = pairs(&recording(200, 420, rate), rate)
+                .unwrap_or_else(|err| panic!("{rate}: {err}"))[0];
             let measured = found[1] - found[0];
             let expected = baseline[1] - baseline[0];
             assert!(
@@ -545,7 +718,7 @@ mod tests {
         for (offset, value) in sweep(RATE, CHIRP_MS).iter().enumerate() {
             single[at + offset] = (value * 12_000.0) as i16;
         }
-        let err = arrivals(&single, RATE).expect_err("one copy");
+        let err = pairs(&single, RATE).expect_err("one copy");
         assert!(err.contains("only one copy"), "{err}");
     }
 
@@ -557,13 +730,150 @@ mod tests {
             seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
             *value = ((seed >> 16) as i32 % 3_001 - 1_500) as i16;
         }
-        let err = arrivals(&noise, RATE).expect_err("noise");
+        let err = pairs(&noise, RATE).expect_err("noise");
         assert!(err.contains("no chirp"), "{err}");
     }
 
     #[test]
     fn an_odd_rate_is_refused() {
-        assert!(arrivals(&silent(1_000, 44_100), 44_100).is_err());
+        assert!(pairs(&silent(1_000, 44_100), 44_100).is_err());
+    }
+
+    #[test]
+    fn a_stream_of_chirps_gives_a_pair_for_each() {
+        let first = 500;
+        let period = loop_period_ms();
+        let mut take = silent(first + period * 3, RATE);
+        let chirp = sweep(RATE, CHIRP_MS);
+        let mut seed = 99u32;
+        for value in &mut take {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            *value = ((seed >> 16) as i32 % 401 - 200) as i16;
+        }
+        for index in 0..3 {
+            let at = first + index * period;
+            for copy in 0..2 {
+                let start = (u64::from(RATE) * u64::from(at + copy * 420) / 1_000) as usize;
+                for (offset, value) in chirp.iter().enumerate() {
+                    let loudness = if copy == 0 { 1.0 } else { 0.7 };
+                    take[start + offset] =
+                        take[start + offset].saturating_add((value * 12_000.0 * loudness) as i16);
+                }
+            }
+        }
+        let found = pairs(&take, RATE).expect("three chirps");
+        assert_eq!(found.len(), 3, "{found:?}");
+        for pair in &found {
+            let measured = pair[1] - pair[0];
+            assert!((measured - 420.0).abs() <= 3.0, "{pair:?}");
+        }
+        // And the pairs are a chirp period apart, which is what makes them
+        // separate readings instead of one long gap.
+        for window in found.windows(2) {
+            let apart = window[1][0] - window[0][0];
+            assert!((apart - period as f32).abs() <= 3.0, "{window:?}");
+        }
+    }
+
+    /// The point of five chirps in the file: one press gives five readings, so a
+    /// take that catches all of them gets a median instead of one lucky copy.
+    #[test]
+    fn the_file_measures_one_pair_per_chirp() {
+        let file = chirp_file();
+        let mono: Vec<i16> = file
+            .chunks_exact(shape::FRAME)
+            .map(|frame| i16::from_le_bytes([frame[0], frame[1]]))
+            .collect();
+        // A phone records at 48 kHz, and the take holds the wired copy and a
+        // speaker's copy 420 ms behind it, quieter the way a Bluetooth link is.
+        let rate = 48_000u32;
+        let step = f64::from(shape::RATE) / f64::from(rate);
+        let late = (u64::from(rate) * 420 / 1_000) as usize;
+        let mut take = silent(chirp_file_ms() + 1_000, rate);
+        let samples = (mono.len() as f64 / step) as usize;
+        for index in 0..samples {
+            let at = index as f64 * step;
+            let left = at.floor() as usize;
+            let a = f32::from(mono[left]);
+            let b = f32::from(*mono.get(left + 1).unwrap_or(&mono[left]));
+            let value = (a + (b - a) * (at - left as f64) as f32) as i16;
+            // Both copies land in the same take, so they add: assigning the
+            // wired one would wipe the speaker's copy where it falls in a gap.
+            take[index] = take[index].saturating_add(value);
+            take[index + late] = take[index + late].saturating_add(value / 2);
+        }
+        let found = pairs(&take, rate).expect("five chirps");
+        assert_eq!(found.len(), CHIRPS_PER_FILE as usize, "{found:?}");
+        for pair in &found {
+            let measured = pair[1] - pair[0];
+            assert!((measured - 420.0).abs() <= 3.0, "{pair:?}");
+        }
+    }
+    #[test]
+    fn the_stream_is_a_file_of_five_chirps() {
+        let (head, body) = loop_chirps(WAKE_MS);
+        let frames = |ms: u32| (u64::from(shape::RATE) * u64::from(ms) / 1_000) as usize;
+        assert_eq!(head.len(), frames(WAKE_MS - loop_gap_ms()) * shape::FRAME);
+        // The wake lead is the keepalive tone: quiet, but never zeros.
+        assert!(quiet(&head));
+        assert!(head.iter().any(|byte| *byte != 0));
+        // Five periods, five chirps: the body is one file, played over and over.
+        assert_eq!(body.len(), frames(chirp_file_ms()) * shape::FRAME);
+        assert_eq!(chirp_file_ms(), CHIRPS_PER_FILE * loop_period_ms());
+        let period = frames(loop_period_ms()) * shape::FRAME;
+        let gap = frames(loop_gap_ms()) * shape::FRAME;
+        for copy in 0..CHIRPS_PER_FILE as usize {
+            let start = copy * period;
+            assert!(quiet(&body[start..start + gap]));
+            assert!(body[start..start + gap].iter().any(|byte| *byte != 0));
+            assert!(
+                body[start + gap..start + period]
+                    .iter()
+                    .any(|byte| *byte != 0),
+                "copy {copy} of the chirp is missing"
+            );
+        }
+        // The WAV is the same frames behind a header a player can read.
+        let wav = chirp_wav(0);
+        let data = u32::from_le_bytes(wav[40..44].try_into().unwrap()) as usize;
+        assert_eq!(&wav[..4], b"RIFF");
+        assert_eq!(&wav[8..16], b"WAVEfmt ");
+        assert_eq!(data, body.len());
+        assert_eq!(&wav[44..], &body[..]);
+        assert_eq!(wav.len(), 44 + body.len());
+        assert_eq!(
+            u16::from_le_bytes(wav[22..24].try_into().unwrap()),
+            (shape::FRAME / 2) as u16,
+            "stereo, to match the frames"
+        );
+        assert_eq!(
+            u32::from_le_bytes(wav[24..28].try_into().unwrap()),
+            shape::RATE,
+            "the card's rate, as the router writes it"
+        );
+        assert_eq!(
+            u32::from_le_bytes(wav[28..32].try_into().unwrap()),
+            shape::RATE * (shape::FRAME / 2) as u32
+        );
+        assert_eq!(
+            u16::from_le_bytes(wav[32..34].try_into().unwrap()),
+            shape::FRAME as u16
+        );
+        assert_eq!(&wav[36..40], b"data");
+        // A wired output needs no waking: its head is empty and the first chirp
+        // is one gap in.
+        assert!(loop_chirps(0).0.is_empty());
+        assert_eq!(loop_first_ms(0), loop_gap_ms());
+        assert_eq!(loop_first_ms(WAKE_MS), WAKE_MS);
+        // The gap outlasts the longest delay a speaker can be given, so a copy
+        // always lands before the next chirp starts.
+        assert!(loop_gap_ms() > shape::MAX_DELAY_MS);
+        // What the stream plays between chirps: the keepalive tone, long enough
+        // that the router is not asked for a chunk every few milliseconds.
+        let hold = hold_frames();
+        assert_eq!(hold.len(), frames(1_000) * shape::FRAME);
+        assert!(quiet(&hold));
+        assert!(hold.iter().any(|byte| *byte != 0));
     }
 
     fn delays(pairs: &[(&str, u32)]) -> Vec<(String, u32)> {
