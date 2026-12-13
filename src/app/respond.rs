@@ -4,6 +4,7 @@
 use topcoat::context::Cx;
 use topcoat::router::{Body, response::Response};
 
+use super::assets;
 use crate::ui::format::{encode_component, query_value};
 
 /// The page a panel was rendered on: the tab it belongs to, plus the query that
@@ -75,6 +76,27 @@ pub fn unauthorized() -> Response {
         .header("content-type", "text/plain; charset=utf-8")
         .header("cache-control", "no-store")
         .body(Body::from("authentication required\n"))
+        .expect("response")
+}
+
+/// An embedded file. A request whose URL carries the hash of these exact bytes
+/// may be kept for good, so the phone does not re-ask on every load; any other
+/// URL for it revalidates. The hash is what makes a deploy visible: the bytes a
+/// client kept are only ever named by the URL that arrived with them.
+pub fn embedded(cx: &Cx, content_type: &str, body: &'static str) -> Response {
+    let query = topcoat::router::request::uri(cx).query();
+    let version = assets::version(body);
+    let named = query_value(query, "v").as_deref() == Some(version.as_str());
+    let cache = if named {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
+    Response::builder()
+        .status(200)
+        .header("content-type", content_type)
+        .header("cache-control", cache)
+        .body(Body::from(body))
         .expect("response")
 }
 

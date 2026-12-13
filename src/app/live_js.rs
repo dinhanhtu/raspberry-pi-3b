@@ -8,11 +8,14 @@ use super::respond;
 
 segment!(rename: "live.js");
 
+/// The bytes this route serves: the layout names them in the script URL.
+pub const BODY: &str = include_str!("../../assets/live.js");
+
 #[route(GET)]
 async fn live(cx: &Cx) -> Result<Response> {
-    let _ = cx;
-    Ok(respond::text(
+    Ok(respond::embedded(
+        cx,
         "text/javascript; charset=utf-8",
-        include_str!("../../assets/live.js"),
+        BODY,
     ))
 }

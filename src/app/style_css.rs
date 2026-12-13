@@ -8,13 +8,12 @@ use super::respond;
 
 segment!(rename: "style.css");
 
+/// The bytes this route serves: the layout names them in the link URL.
+pub const BODY: &str = include_str!("../../assets/style.css");
+
 #[route(GET)]
 async fn style(cx: &Cx) -> Result<Response> {
-    let _ = cx;
-    Ok(respond::text(
-        "text/css; charset=utf-8",
-        include_str!("../../assets/style.css"),
-    ))
+    Ok(respond::embedded(cx, "text/css; charset=utf-8", BODY))
 }
 
 #[cfg(test)]

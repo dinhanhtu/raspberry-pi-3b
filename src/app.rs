@@ -7,6 +7,7 @@
 
 pub mod act;
 pub mod art;
+pub mod assets;
 pub mod auth;
 pub mod bluetooth;
 pub mod browse;

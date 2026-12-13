@@ -6,6 +6,8 @@ use topcoat::context::Cx;
 use topcoat::router::{Slot, layout};
 use topcoat::view::{View, view};
 
+use super::{assets, live_js, style_css};
+
 const NAV: [(&str, &str, &str); 6] = [
     ("/", "Player", "▶"),
     ("/library", "Library", "♫"),
@@ -35,7 +37,7 @@ pub async fn shell(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
                 <meta name="theme-color" content="#0b0e13" />
                 <meta name="color-scheme" content="dark light" />
                 <title>"pi-dash"</title>
-                <link rel="stylesheet" href="/style.css" />
+                <link rel="stylesheet" href=(assets::url("/style.css", style_css::BODY)) />
                 <link rel="icon" href="/art?placeholder=1" />
                 <link rel="manifest" href="/manifest.webmanifest" />
                 <link rel="apple-touch-icon" href="/icon-192.png" />
@@ -66,7 +68,7 @@ pub async fn shell(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
                         }
                     </nav>
                 </div>
-                <script src="/live.js" defer="defer"></script>
+                <script src=(assets::url("/live.js", live_js::BODY)) defer="defer"></script>
             </body>
         </html>
     })

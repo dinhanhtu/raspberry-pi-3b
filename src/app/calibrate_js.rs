@@ -8,12 +8,16 @@ use super::respond;
 
 segment!(rename: "calibrate.js");
 
+/// The bytes this route serves: the page names them in the script URL, so an
+/// edit here changes the URL a reader fetches.
+pub const BODY: &str = include_str!("../../assets/calibrate.js");
+
 #[route(GET)]
 async fn calibrate(cx: &Cx) -> Result<Response> {
-    let _ = cx;
-    Ok(respond::text(
+    Ok(respond::embedded(
+        cx,
         "text/javascript; charset=utf-8",
-        include_str!("../../assets/calibrate.js"),
+        BODY,
     ))
 }
 

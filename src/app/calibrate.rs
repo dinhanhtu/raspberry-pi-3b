@@ -9,6 +9,7 @@ use topcoat::context::Cx;
 use topcoat::router::page;
 use topcoat::view::{View, view};
 
+use super::{assets, calibrate_js};
 use crate::host::{shape, sinks};
 use crate::ui::banner;
 
@@ -79,6 +80,6 @@ pub async fn calibrate_page(cx: &Cx) -> Result<impl View> {
             </p>
             <p class="muted small">(format!("the wired output's ceiling is {wired} ms"))</p>
         </section>
-        <script src="/calibrate.js" defer="defer"></script>
+        <script src=(assets::url("/calibrate.js", calibrate_js::BODY)) defer="defer"></script>
     })
 }
