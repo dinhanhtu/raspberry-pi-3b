@@ -1,11 +1,14 @@
 [Unit]
 Description=Raspberry Pi audio dashboard (pi-dash, Rust)
 Documentation=https://github.com/travis/raspberry-pi-3b
-After=network-online.target mpd.service
+After=network-online.target
 Wants=network-online.target
 # MPD's card output is a pipe into /run/pi-dash/card.pcm: opening a FIFO for
 # writing blocks until a reader exists, so the dashboard's stage must already
-# be running when MPD (re)opens that output.
+# be running when MPD (re)opens that output. MPD must therefore stay out of
+# After=: listing it in both After= and Before= is an ordering cycle, and
+# systemd breaks it by deleting this unit's start job - the dashboard then
+# never comes up after a boot (only an explicit `systemctl start` works).
 Before=mpd.service
 
 [Service]
