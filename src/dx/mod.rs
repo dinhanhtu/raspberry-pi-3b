@@ -18,6 +18,7 @@ pub mod assets;
 pub mod draft;
 pub mod panel;
 pub mod poll;
+pub mod read;
 pub mod routes;
 pub mod shell;
 pub mod timer;

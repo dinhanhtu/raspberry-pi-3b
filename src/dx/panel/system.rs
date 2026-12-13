@@ -14,6 +14,7 @@ use dioxus::prelude::*;
 
 use crate::dx::api;
 use crate::dx::poll;
+use crate::dx::read::Read;
 use crate::dx::timer;
 use crate::format;
 use crate::model::{Snapshot, SystemStatus};
@@ -22,15 +23,15 @@ use crate::model::{Snapshot, SystemStatus};
 pub fn System() -> Element {
     // `?` bubbles the suspense: the server settles the host's answer before it
     // renders, and the browser hydrates from the same serialized value.
-    let boot = use_server_future(move || api::system())?;
-    let mut latest = use_signal(|| None::<Snapshot>);
+    let boot = use_server_future(api::panel_system)?;
+    let mut latest = use_signal(|| None::<Read<Snapshot>>);
     let mut in_flight = use_signal(|| false);
     let mut hidden = use_signal(|| false);
 
     let first = boot().and_then(Result::ok);
     use_effect(move || {
-        if let Some(Ok(snapshot)) = boot() {
-            latest.set(Some(snapshot));
+        if let Some(Ok(read)) = boot() {
+            latest.set(Some(read));
         }
     });
 
@@ -40,8 +41,8 @@ pub fn System() -> Element {
             timer::sleep(2).await;
             if poll::should_poll(hidden(), in_flight()) {
                 in_flight.set(true);
-                let answer = api::system().await.map_err(|_| ());
-                latest.set(poll::keep(latest(), answer));
+                let answer = api::panel_system().await.map_err(|_| ());
+                latest.set(poll::keep_read(latest(), answer));
                 in_flight.set(false);
             }
         }
@@ -62,7 +63,15 @@ pub fn System() -> Element {
     rsx! {
         match shown {
             None => rsx! { section { class: "card full", p { class: "muted", "reading the host…" } } },
-            Some(snapshot) => rsx! { Vitals { snapshot } },
+            Some(read) => rsx! {
+                // The host's message sits above the last good value, not
+                // instead of it: a tool that timed out once is not a reason to
+                // take the page away.
+                if let Some(text) = read.error.clone() {
+                    section { class: "card full", p { class: "banner err", "{text}" } }
+                }
+                Vitals { snapshot: read.value }
+            },
         }
     }
 }

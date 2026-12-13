@@ -435,6 +435,12 @@ fn session() -> std::sync::MutexGuard<'static, Option<Session>> {
     SESSION.lock().unwrap_or_else(|poison| poison.into_inner())
 }
 
+/// The run as the measure page reads it: what it started from and what the
+/// phone has heard so far. A copy, so a reader cannot hold the lock.
+pub fn state() -> Option<Session> {
+    session().clone()
+}
+
 /// Put every speaker's on/off back the way the run found it. A run that is
 /// abandoned mid-way leaves one speaker soloed, which reads as "the other
 /// speaker broke", so a new run first undoes whatever the last one left.
