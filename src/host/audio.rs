@@ -25,6 +25,13 @@ pub struct Card {
     pub usb: bool,
 }
 
+impl Card {
+    /// The ALSA loopback: AirPlay's way in, never somewhere to play.
+    pub fn is_loopback(&self) -> bool {
+        self.name.eq_ignore_ascii_case("loopback")
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct AudioStatus {
     pub cards: Vec<Card>,
@@ -226,11 +233,7 @@ pub fn fallback_card(cards: &[Card]) -> Option<u32> {
     cards
         .iter()
         .find(|card| card.usb)
-        .or_else(|| {
-            cards
-                .iter()
-                .find(|card| !card.name.eq_ignore_ascii_case("loopback"))
-        })
+        .or_else(|| cards.iter().find(|card| !card.is_loopback()))
         .map(|card| card.index)
 }
 
@@ -246,8 +249,16 @@ pub fn repair_default(root: &Path, conf: &Path) -> Option<u32> {
     let text = std::fs::read_to_string(conf).unwrap_or_default();
     let pinned = pinned_card(&text);
     match pinned {
-        // The card is there: nothing to do.
-        Some(index) if cards.iter().any(|card| card.index == index) => return None,
+        // The card is there and plays: nothing to do. The loopback is not a
+        // place to play (card numbers shuffle between boots, and a pin that
+        // was the jack can land on it), so a pin on it is as broken as a gap.
+        Some(index)
+            if cards
+                .iter()
+                .any(|card| card.index == index && !card.is_loopback()) =>
+        {
+            return None;
+        }
         // Ours, and broken.
         Some(_) => {}
         // No config at all: ours to write. Anything else is someone's own
@@ -726,6 +737,22 @@ mod tests {
         assert_eq!(pinned_card(&text), Some(0));
         // Second call is a no-op, not a rewrite loop.
         assert_eq!(repair_default(&root, &conf), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_pin_that_lands_on_the_loopback_moves_to_the_jack() {
+        let root = scratch("pin-on-loopback");
+        card_dir(&root, 0, "Loopback", false);
+        card_dir(&root, 1, "Headphones", false);
+        let conf = root.join("asound.conf");
+        // Card numbers shuffled: the index that was the jack is now the loopback.
+        std::fs::write(&conf, asound_conf(0)).expect("conf");
+        assert_eq!(repair_default(&root, &conf), Some(1));
+        assert_eq!(
+            pinned_card(&std::fs::read_to_string(&conf).expect("conf")),
+            Some(1)
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 

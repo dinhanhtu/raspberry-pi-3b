@@ -218,21 +218,20 @@ fn Card(
             if let Some(text) = error {
                 p { class: "banner err", "{text}" }
             }
-            div { class: "row",
+            div { class: "seg", role: "group", "aria-label": "Card output",
                 for card in cards {
                     if Some(card.index) == default_card {
-                        span { key: "{card.index}", class: "badge good", "{card.name}" }
+                        span { key: "{card.index}", class: "seg-item on", "aria-current": "true", "{card.name}" }
                     } else {
                         form {
                             key: "{card.index}",
                             method: "post",
                             action: "/act/audio/card",
-                            class: "row",
                             input { r#type: "hidden", name: "card", value: "{card.index}" }
                             input { r#type: "hidden", name: "next", value: "{path}" }
                             button {
                                 r#type: "submit",
-                                class: "tiny",
+                                class: "seg-item",
                                 title: "Send the player's audio to this card",
                                 onclick: {
                                     let index = card.index.to_string();
