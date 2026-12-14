@@ -34,16 +34,18 @@ pub enum Route {
     Missing { segments: Vec<String> },
 }
 
-/// `/library`: the panel is Phase 5 of the port (FE-009).
+/// `/library`: the index, the services and the folders to start from (FE-009).
 #[component]
 fn Library() -> Element {
-    rsx! { Soon { page: "Library", path: "/library" } }
+    rsx! { super::panel::library::Library {} }
 }
 
-/// `/browse`: the panel is Phase 5 (FE-009). Deeper paths are the same page.
+/// `/browse?path=`: one level of the database (FE-009). The path is not a route
+/// field: the router splits a query on `&` after decoding it, so a folder called
+/// "Kenny Rogers & Dolly Parton" would arrive as "Kenny Rogers ".
 #[component]
 fn Browse() -> Element {
-    rsx! { Soon { page: "Browse", path: "/browse" } }
+    rsx! { super::panel::browse::Browse {} }
 }
 
 /// `/bluetooth`: the adapter, its devices and their actions (FE-006).

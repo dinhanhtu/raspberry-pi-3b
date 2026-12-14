@@ -1,8 +1,7 @@
 // The library panel's wire shapes: what minidlna indexed, and whether the
-// services that serve it are up. The scan time travels as a `SystemTime`, which
-// `format::ago` turns into a sentence on either side of the wire.
-
-use std::time::SystemTime;
+// services that serve it are up. The scan time travels as the sentence the Pi
+// worked out: the browser has no `SystemTime::now()` to subtract from, and the
+// Pi's clock is the one the scan was stamped with.
 
 use super::LibraryRead;
 
@@ -28,15 +27,30 @@ pub struct Services {
 pub struct LibraryStatus {
     pub stats: LibraryStats,
     pub music_dir: String,
-    pub scanned_at: Option<SystemTime>,
+    /// "3 h ago", or "never" when no scan has run.
+    pub scanned: String,
     pub services: Services,
+}
+
+/// One folder under the music directory and the entries it holds.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Folder {
+    pub name: String,
+    pub count: u64,
 }
 
 impl LibraryRead {
     #[cfg(feature = "server")]
-    pub fn new(status: crate::host::library::LibraryStatus) -> LibraryRead {
+    pub fn new(
+        status: crate::host::library::LibraryStatus,
+        folders: Vec<(String, u64)>,
+    ) -> LibraryRead {
         LibraryRead {
             status: LibraryStatus::from(status),
+            folders: folders
+                .into_iter()
+                .map(|(name, count)| Folder { name, count })
+                .collect(),
         }
     }
 }
@@ -73,7 +87,7 @@ mod from_host {
             LibraryStatus {
                 stats: LibraryStats::from(status.stats),
                 music_dir: status.music_dir,
-                scanned_at: status.scanned_at,
+                scanned: crate::format::ago(status.scanned_at),
                 services: Services::from(status.services),
             }
         }

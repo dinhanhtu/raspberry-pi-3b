@@ -21,7 +21,7 @@ pub mod wifi;
 use crate::dx::read::audio::{Airplay, Audio, Output, Sink, StageStatus};
 use crate::dx::read::bluetooth::BluetoothStatus;
 use crate::dx::read::calib::Run;
-use crate::dx::read::library::LibraryStatus;
+use crate::dx::read::library::{Folder, LibraryStatus};
 use crate::dx::read::wifi::{Network, WifiStatus};
 
 /// What a panel asked for, in the wire envelope.
@@ -164,6 +164,7 @@ pub struct CalibRead {
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct LibraryRead {
     pub status: LibraryStatus,
+    pub folders: Vec<Folder>,
 }
 
 #[cfg(feature = "server")]
@@ -223,6 +224,23 @@ mod from_host {
                 entries: entries.into_iter().map(QueueEntry::from).collect(),
                 pos,
                 length,
+            }
+        }
+    }
+
+    impl Browse {
+        /// MPD will not list its root, so the level a reader lands on is the
+        /// music directory's own folders - the topcoat page's fallback.
+        pub fn from_folders(folders: Vec<(String, u64)>) -> Browse {
+            Browse {
+                directories: folders
+                    .into_iter()
+                    .map(|(name, _)| BrowseDir {
+                        path: name.clone(),
+                        name,
+                    })
+                    .collect(),
+                ..Browse::default()
             }
         }
     }

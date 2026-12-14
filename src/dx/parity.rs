@@ -750,6 +750,146 @@ fn the_vitals_card_is_the_card_the_capture_recorded() {
     assert!(body.contains("Raspberry Pi 3 Model B · 6.12 · pi"));
 }
 
+/// The forms and field names a fixture's page recorded.
+fn recorded(value: &serde_json::Value) -> (BTreeSet<String>, BTreeSet<String>) {
+    let forms = value["forms"]
+        .as_array()
+        .expect("the forms")
+        .iter()
+        .filter_map(|form| form["action"].as_str().map(str::to_string))
+        .collect();
+    let fields = value["fields"]
+        .as_array()
+        .expect("the fields")
+        .iter()
+        .filter_map(|field| field["name"].as_str().map(str::to_string))
+        .collect();
+    (forms, fields)
+}
+
+/// Both directions for a rendered panel: every control the capture recorded is
+/// on it, it posts to nothing the capture never did, and every heading holds.
+fn assert_panel_matches(what: &str, body: &str, value: &serde_json::Value) {
+    let (actions, fields) = recorded(value);
+    assert!(!actions.is_empty(), "the capture's {what} had no forms");
+    for action in &actions {
+        assert!(
+            body.contains(&format!(r#"action="{action}""#)),
+            "the {what} posts nothing to {action}"
+        );
+    }
+    for field in &fields {
+        assert!(
+            body.contains(&format!(r#"name="{field}""#)),
+            "the {what} sends no {field} field"
+        );
+    }
+    for action in posted(body) {
+        assert!(
+            actions.contains(&action),
+            "the {what} posts to {action}, which the capture never did"
+        );
+    }
+    for heading in strings(value, "headings") {
+        assert!(
+            headings(body).iter().any(|found| found == &heading),
+            "the {what} heads with {:?}, not '{heading}'",
+            headings(body)
+        );
+    }
+}
+
+/// `/library`: the rescan form is always on the page, the folder chips are the
+/// host's own.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_library_page_is_the_page_the_fixture_recorded() {
+    let value = fixture("library");
+    let (actions, fields) = recorded(&value);
+    let answer = get("/library").await;
+    assert_eq!(answer.status, StatusCode::OK);
+    assert!(
+        answer.body.contains("<title>pi-dash</title>"),
+        "/library is not titled the way the fixture recorded it"
+    );
+    for action in posted(&answer.body) {
+        assert!(
+            actions.contains(&action),
+            "/library posts to {action}, which the capture never did"
+        );
+    }
+    assert!(answer.body.contains(r#"action="/act/library/rescan""#));
+    assert!(fields.contains("next") && answer.body.contains(r#"name="next""#));
+    let found = headings(&answer.body);
+    for heading in strings(&value, "headings") {
+        assert!(
+            found.iter().any(|one| one == &heading),
+            "/library heads with {found:?}, not '{heading}'"
+        );
+    }
+}
+
+/// The library card against the fragment the capture polled it as, rendered
+/// with a fallback index, a service down and folders whose names need escaping:
+/// the capture's machine had one index and every service up.
+#[test]
+fn the_library_card_is_the_card_the_capture_recorded() {
+    let value = fixture("library");
+    let fragment = &value["live_fragments"]["/frag/library?next=%2Flibrary"];
+    let body = crate::dx::panel::library::rendered_panel();
+    assert_panel_matches("library card", &body, fragment);
+    assert!(
+        body.contains(r#"href="/browse?path=Rock%20%26%20Roll""#),
+        "a folder chip does not open its level the way the capture's did"
+    );
+    assert!(body.contains(r#"href="/browse""#), "no link to the browser");
+}
+
+/// `/browse`: with no MPD behind the test, the level is the fallback listing
+/// and carries no form, so a control the capture never had cannot appear.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_browse_page_is_the_page_the_fixture_recorded() {
+    let value = fixture("browse");
+    let (actions, _) = recorded(&value);
+    for page in ["/browse", "/browse?path=Rock%20%26%20Roll"] {
+        let answer = get(page).await;
+        assert_eq!(answer.status, StatusCode::OK, "{page} did not render");
+        assert!(answer.body.contains("<title>pi-dash</title>"));
+        for action in posted(&answer.body) {
+            assert!(
+                actions.contains(&action),
+                "{page} posts to {action}, which the capture never did"
+            );
+        }
+        let found = headings(&answer.body);
+        for heading in strings(&value, "headings") {
+            assert!(
+                found.iter().any(|one| one == &heading),
+                "{page} heads with {found:?}, not '{heading}'"
+            );
+        }
+    }
+}
+
+/// A level with a folder open, against the page the capture recorded: the
+/// capture was the root, so the controls a folder adds (queue this folder, play
+/// now) are held to the same action and fields, not to its button texts.
+#[test]
+fn the_browse_level_posts_the_forms_the_capture_recorded() {
+    let value = fixture("browse");
+    let body = crate::dx::panel::browse::rendered_panel();
+    assert_panel_matches("browse level", &body, &value);
+    for button in strings(&value, "buttons") {
+        assert!(body.contains(&format!(">{button}</button>")), "no {button}");
+    }
+    for label in ["Queue this folder", "Play now", "↑ Up"] {
+        assert!(body.contains(label), "the level has no {label}");
+    }
+    // The next page of the walk is a link, with the reader's place carried by
+    // the same escaping the capture's links use.
+    assert!(body.contains(r#"href="/browse?path=Rock%20%26%20Roll%2FOld%2FLive""#));
+    assert!(body.contains(r#"href="/browse?path=Rock%20%26%20Roll""#));
+}
+
 /// Every `action="…"` a piece of markup carries, in the order it appears.
 fn posted(body: &str) -> Vec<String> {
     const LEAD: &str = r#"action=""#;

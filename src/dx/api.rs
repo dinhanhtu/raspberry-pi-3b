@@ -134,20 +134,35 @@ pub async fn panel_wifi() -> Result<Read<WifiRead>, ServerFnError> {
 #[server]
 pub async fn panel_library() -> Result<Read<LibraryRead>, ServerFnError> {
     let cfg = Config::from_env();
-    Ok(Read::ok(LibraryRead::new(library::status(&cfg).await)))
+    let status = library::status(&cfg).await;
+    let dir = cfg.music_dir.clone();
+    // A first walk of a large music directory is disk work.
+    let folders = tokio::task::spawn_blocking(move || library::music_dir_entries(&dir, 60))
+        .await
+        .unwrap_or_default();
+    Ok(Read::ok(LibraryRead::new(status, folders)))
 }
 
 /// One level of the MPD database tree.
 #[server]
 pub async fn panel_browse(path: String) -> Result<Read<Browse>, ServerFnError> {
     let cfg = Config::from_env();
-    Ok(
-        match tokio::task::spawn_blocking(move || client::browse(&cfg, &path)).await {
-            Ok(Ok(level)) => Read::ok(Browse::from(level)),
-            Ok(Err(err)) => Read::failed(err.0),
-            Err(err) => Read::failed(format!("browse task failed: {err}")),
+    let folders = cfg.music_dir.clone();
+    let level = tokio::task::spawn_blocking(move || {
+        client::browse(&cfg, &path).map_err(|err| {
+            // The reader still gets somewhere to start from, beside the reason.
+            (err.0, library::music_dir_entries(&folders, 500))
+        })
+    })
+    .await;
+    Ok(match level {
+        Ok(Ok(level)) => Read::ok(Browse::from(level)),
+        Ok(Err((message, folders))) => Read {
+            value: Browse::from_folders(folders),
+            error: Some(message),
         },
-    )
+        Err(err) => Read::failed(format!("browse task failed: {err}")),
+    })
 }
 
 /// The measure page: the run in progress, the speakers it will measure, every
