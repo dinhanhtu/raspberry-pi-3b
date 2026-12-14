@@ -13,4 +13,5 @@ pub mod library;
 pub mod shape;
 pub mod sinks;
 pub mod system;
+pub mod tone;
 pub mod wifi;

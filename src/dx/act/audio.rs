@@ -7,7 +7,7 @@ use super::forms;
 use super::reply;
 use super::rules::audio as rules;
 use crate::config::Config;
-use crate::host::{audio, shape, sinks};
+use crate::host::{audio, shape, sinks, tone};
 use crate::mpd::actions;
 
 pub async fn volume(Form(form): Form<forms::LevelForm>) -> Response {
@@ -83,6 +83,29 @@ pub async fn output(Form(form): Form<forms::OutputForm>) -> Response {
     let outcome = reply::blocking(move || actions::set_output(&cfg, &name, enabled))
         .await
         .map(|_| ());
+    reply::flash(&target, "/", outcome)
+}
+
+/// One sound profile for every output.
+pub async fn profile(Form(form): Form<forms::ProfileForm>) -> Response {
+    let target = reply::target(form.next.as_deref(), "/");
+    let profile = match rules::profile(form.profile.as_deref()) {
+        Ok(profile) => profile,
+        Err(err) => return reply::flash(&target, "/", Err(err)),
+    };
+    let outcome = reply::blocking(move || tone::set_profile(profile)).await;
+    reply::flash(&target, "/", outcome)
+}
+
+/// One output's bass and treble, on top of the profile.
+pub async fn trim(Form(form): Form<forms::ToneForm>) -> Response {
+    let target = reply::target(form.next.as_deref(), "/");
+    let (output, bass, treble) = match rules::tone(form.output.as_deref(), form.bass, form.treble) {
+        Ok(change) => change,
+        Err(err) => return reply::flash(&target, "/", Err(err)),
+    };
+    let output = output.to_string();
+    let outcome = reply::blocking(move || tone::set_trim(&output, bass, treble)).await;
     reply::flash(&target, "/", outcome)
 }
 

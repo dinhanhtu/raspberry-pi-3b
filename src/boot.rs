@@ -21,6 +21,17 @@ pub fn prepare(cfg: &Config) {
     ) {
         eprintln!("card output: the pinned card is gone, using card {card}");
     }
+    // The conf written before the equaliser was installed (or after it was
+    // removed) is brought to the shape the machine can open.
+    host::audio::refresh_conf(std::path::Path::new("/etc/asound.conf"));
+    // The profile and each output's trim are put on their equalisers before
+    // the stage or MPD play: the wired card, and every sink that names a speaker.
+    let mut tone_outputs = vec![host::tone::Output::card()];
+    tone_outputs.extend(cfg.bt_sinks.iter().filter_map(|entry| {
+        host::airplay::mac(entry)
+            .map(|mac| host::tone::Output::speaker(&host::airplay::label(entry), &mac))
+    }));
+    host::tone::start(&cfg.state_dir.join("tone.conf"), tone_outputs);
     // The wired output's own mixer is not the volume the reader sets — the
     // stage level is — so it stays at its remembered setting, or full the
     // first time. The Pi's jack otherwise comes up about 32 dB down, which

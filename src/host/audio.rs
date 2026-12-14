@@ -221,9 +221,44 @@ async fn sset(level: &str) -> Result<AudioStatus, String> {
 /// /opt/alsa-pick-output.sh writes, so the boot picker and the dashboard's
 /// switch cannot produce different files.
 pub fn asound_conf(card: u32) -> String {
-    format!(
-        "pcm.!default {{ type plug\n  slave.pcm \"hw:{card},0\" }}\nctl.!default {{ type hw\n  card {card} }}\n"
-    )
+    asound_conf_with(card, crate::host::tone::installed())
+}
+
+/// With the equaliser, "default" is a plug over the equaliser's PCM, whose
+/// slave is a plug over the card: the card stays the one `slave.pcm "hw:N,0"`
+/// line `pinned_card` reads. Without the plugin installed the plain pin is
+/// written, because a PCM that cannot open is a silent output.
+pub fn asound_conf_with(card: u32, eq: bool) -> String {
+    let dir = crate::host::tone::EQ_DIR;
+    if eq {
+        format!(
+            "pcm.!default {{ type plug\n  slave.pcm \"pidash_eq_card\" }}\n\
+             pcm.pidash_eq_card {{ type equal\n  controls \"{dir}/card.bin\"\n  slave.pcm \"pidash_card\" }}\n\
+             ctl.pidash_eq_card {{ type equal\n  controls \"{dir}/card.bin\" }}\n\
+             pcm.pidash_card {{ type plug\n  slave.pcm \"hw:{card},0\" }}\n\
+             ctl.!default {{ type hw\n  card {card} }}\n"
+        )
+    } else {
+        format!(
+            "pcm.!default {{ type plug\n  slave.pcm \"hw:{card},0\" }}\nctl.!default {{ type hw\n  card {card} }}\n"
+        )
+    }
+}
+
+/// Bring the conf this dashboard wrote earlier up to the shape the installed
+/// plugins call for (the equaliser added, or gone). Only the exact other shape
+/// is rewritten: a hand-written config is left alone.
+pub fn refresh_conf(conf: &Path) {
+    let eq = crate::host::tone::installed();
+    let Ok(text) = std::fs::read_to_string(conf) else {
+        return;
+    };
+    let Some(card) = pinned_card(&text) else {
+        return;
+    };
+    if text == asound_conf_with(card, !eq) {
+        let _ = std::fs::write(conf, asound_conf_with(card, eq));
+    }
 }
 
 /// The card to pin when the configured one is gone: a USB DAC, else the
@@ -563,6 +598,18 @@ mod tests {
         assert_eq!(pinned_card(&asound_conf(2)), Some(2));
         assert_eq!(pinned_card(&asound_conf(0)), Some(0));
         assert!(asound_conf(2).contains("ctl.!default"));
+    }
+
+    #[test]
+    fn the_equalised_conf_still_pins_one_card_and_the_plain_one_has_no_equaliser() {
+        let eq = asound_conf_with(1, true);
+        assert_eq!(pinned_card(&eq), Some(1));
+        assert!(eq.contains("type equal"));
+        assert!(eq.contains("pcm.!default { type plug\n  slave.pcm \"pidash_eq_card\" }"));
+        assert!(eq.contains("ctl.!default { type hw\n  card 1 }"));
+        let plain = asound_conf_with(1, false);
+        assert_eq!(pinned_card(&plain), Some(1));
+        assert!(!plain.contains("equal"));
     }
 
     #[test]

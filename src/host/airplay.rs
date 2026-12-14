@@ -394,7 +394,7 @@ fn session(inner: &Inner, route: &Route, capture: &mut Child) {
     let mut bt: Vec<Sink> = route
         .bt
         .iter()
-        .map(|entry| Sink::new(device_of(entry)))
+        .map(|entry| Sink::new(&play_device(entry)))
         .collect();
     let mut applied = usize::MAX;
     let mut primed = false;
@@ -871,6 +871,25 @@ pub fn label(entry: &str) -> String {
         return mac.trim().to_string();
     }
     entry.to_string()
+}
+
+/// The BlueALSA MAC a sink entry names, as written there.
+pub fn mac(entry: &str) -> Option<String> {
+    device_of(entry)
+        .split("DEV=")
+        .nth(1)
+        .and_then(|rest| rest.split(',').next())
+        .map(|mac| mac.trim().to_string())
+        .filter(|mac| !mac.is_empty())
+}
+
+/// The device the router plays a sink to: through the speaker's equaliser when
+/// the plugin is installed, else the entry's own device.
+fn play_device(entry: &str) -> String {
+    match mac(entry) {
+        Some(mac) if crate::host::tone::installed() => format!("pidash_eq:{mac}"),
+        _ => device_of(entry).to_string(),
+    }
 }
 
 /// The ALSA device behind a sink entry: everything after `label@`.

@@ -222,12 +222,14 @@ const JSON_ANSWERS: [&str; 7] = [
 
 /// The routes whose rule refuses a body with nothing in it, so posting one is
 /// an answer and no action: every field they read is required.
-const REFUSES_EMPTY: [&str; 13] = [
+const REFUSES_EMPTY: [&str; 15] = [
     "/act/audio/card",
     "/act/audio/delay",
     "/act/audio/level",
     "/act/audio/output",
+    "/act/audio/profile",
     "/act/audio/sink",
+    "/act/audio/trim",
     "/act/audio/volume",
     "/act/bluetooth/action",
     "/act/bluetooth/volume",
@@ -344,6 +346,12 @@ const BLUETOOTH_FIELDS: [&str; 3] = ["next", "on", "seconds"];
 /// both directions, so the form is neither lost nor left in two places.
 const SPEAKER_LEVEL_FORM: &str = "/act/bluetooth/volume";
 const SPEAKER_LEVEL_FIELDS: [&str; 2] = ["control", "level"];
+
+/// What the audio panel gained after the capture: the sound profile and each
+/// output's bass and treble. The capture cannot hold them, so the gate lists
+/// them and the panel is held to posting exactly these beyond the capture.
+const TONE_FORMS: [&str; 2] = ["/act/audio/profile", "/act/audio/trim"];
+const TONE_FIELDS: [&str; 4] = ["profile", "output", "bass", "treble"];
 
 /// The Wi-Fi page's own controls. Only the scan is listed: the disconnect form
 /// is drawn when the host is connected, and the join form when a scan has
@@ -1010,6 +1018,7 @@ fn the_audio_panel_posts_the_forms_the_capture_recorded() {
         .collect();
     // The speaker's level moved here from the Bluetooth page.
     actions.insert(SPEAKER_LEVEL_FORM.to_string());
+    actions.extend(TONE_FORMS.map(str::to_string));
     let fields: BTreeSet<String> = fragment["fields"]
         .as_array()
         .expect("the panel's fields")
@@ -1019,10 +1028,10 @@ fn the_audio_panel_posts_the_forms_the_capture_recorded() {
     assert!(!actions.is_empty(), "the capture's panel had no forms");
 
     let body = crate::dx::panel::audio::rendered_panel();
-    for field in SPEAKER_LEVEL_FIELDS {
+    for field in SPEAKER_LEVEL_FIELDS.into_iter().chain(TONE_FIELDS) {
         assert!(
             body.contains(&format!(r#"name="{field}""#)),
-            "the audio panel's speaker level sends no {field} field"
+            "the audio panel sends no {field} field the speaker level or tone needs"
         );
     }
 
@@ -1065,7 +1074,7 @@ async fn every_route_the_fixture_recorded_is_a_post_that_answers_in_front_of_the
                 .collect()
         })
         .unwrap_or_default();
-    for extra in JSON_ANSWERS {
+    for extra in JSON_ANSWERS.into_iter().chain(TONE_FORMS) {
         paths.insert(extra.to_string());
     }
     assert!(

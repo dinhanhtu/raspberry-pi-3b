@@ -33,7 +33,7 @@ use crate::dx::nudge::Nudge;
 use crate::dx::panel::dial::DelayDial;
 use crate::dx::poll;
 use crate::dx::post;
-use crate::dx::read::audio::{Airplay, BtControl, Sink};
+use crate::dx::read::audio::{Airplay, BtControl, Sink, ToneRead};
 use crate::dx::read::{AudioRead, Read};
 use crate::dx::routes::Route;
 
@@ -132,6 +132,7 @@ fn Card(
         outputs,
         max_delay_ms,
         levels: controls,
+        tone,
     } = read.value;
 
     let default_card = status.default_card;
@@ -253,6 +254,46 @@ fn Card(
                     }
                 }
             }
+            if tone.installed {
+                div { class: "spread", style: "margin-top:12px",
+                    span { class: "muted small", "Sound profile" }
+                }
+                div { class: "seg", role: "group", "aria-label": "Sound profile",
+                    for profile in tone.profiles.clone() {
+                        if profile.id == tone.profile {
+                            span { key: "{profile.id}", class: "seg-item on", "aria-current": "true", "{profile.label}" }
+                        } else {
+                            form {
+                                key: "{profile.id}",
+                                method: "post",
+                                action: "/act/audio/profile",
+                                input { r#type: "hidden", name: "profile", value: "{profile.id}" }
+                                input { r#type: "hidden", name: "next", value: "{path}" }
+                                button {
+                                    r#type: "submit",
+                                    class: "seg-item",
+                                    title: "Shape every output's sound",
+                                    onclick: {
+                                        let id = profile.id.clone();
+                                        let path = path.clone();
+                                        move |evt: MouseEvent| {
+                                            evt.prevent_default();
+                                            send_fields(
+                                                "/act/audio/profile",
+                                                vec![("profile", id.clone())],
+                                                path.clone(),
+                                                nudge,
+                                                slot,
+                                            );
+                                        }
+                                    },
+                                    "{profile.label}"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             div { class: "out",
                 div { class: "spread",
                     span { class: "out-name", "Headphones / DAC" }
@@ -339,6 +380,7 @@ fn Card(
                     }
                     input { r#type: "hidden", name: "next", value: "{path}" }
                 }
+                ToneRows { tone: tone.clone(), output: "card".to_string(), path: path.clone() }
                 if !stage_error.is_empty() {
                     p { class: "muted small", "{stage_error}" }
                 }
@@ -364,6 +406,9 @@ fn Card(
                         .iter()
                         .find(|control| speaks_for(&control.name, &link.label))
                         .map(|control| volume_row(control, &bt_levels, &path, nudge, slot)),
+                    trims: rsx! {
+                        ToneRows { tone: tone.clone(), output: link.label.clone(), path: path.clone() }
+                    },
                     label: link.label.clone(),
                     live: link.live,
                     // The row's own draft, so a poll that lands while the
@@ -514,6 +559,7 @@ fn SinkRow(
     on_input: EventHandler<i64>,
     on_delay: EventHandler<i64>,
     volume: Option<Element>,
+    trims: Element,
 ) -> Element {
     let tone = if live { "good" } else { "" };
     let target = if enabled { "0" } else { "1" };
@@ -542,6 +588,7 @@ fn SinkRow(
             } else {
                 p { class: "muted small", "Volume appears here while the speaker is playing." }
             }
+            {trims}
             form {
                 method: "post",
                 action: "/act/audio/sink",
@@ -559,6 +606,76 @@ fn SinkRow(
                 }
                 input { r#type: "hidden", name: "label", value: "{label}" }
                 input { r#type: "hidden", name: "next", value: "{path}" }
+            }
+        }
+    }
+}
+
+/// A trim as the panel writes it: `+3`, `-2`, and a bare `0`.
+fn signed(db: i8) -> String {
+    if db > 0 {
+        format!("+{db}")
+    } else {
+        db.to_string()
+    }
+}
+
+/// One output's bass and treble as steppers: each press is one dB and goes out
+/// at once, so there is no draft to hold - the answer is the number. Nothing is
+/// drawn when the equaliser is not installed or the output has no trims.
+#[component]
+fn ToneRows(tone: ToneRead, output: String, path: String) -> Element {
+    let slot = use_context::<FlashSlot>();
+    let nudge = use_context::<Nudge>();
+    let Some(trim) = tone.trims.iter().find(|trim| trim.key == output) else {
+        return rsx! {};
+    };
+    if !tone.installed {
+        return rsx! {};
+    }
+    let max = tone.max_trim;
+    let rows = [
+        ("bass", "Bass", trim.bass),
+        ("treble", "Treble", trim.treble),
+    ];
+    rsx! {
+        for (field , label , value) in rows {
+            div { key: "{field}", class: "row tone", title: "Added to the sound profile for this output",
+                span { class: "lbl", "{label}" }
+                for (step , sign , enabled) in [(-1_i8, "\u{2212}", value > -max), (1, "+", value < max)] {
+                    form {
+                        key: "{step}",
+                        method: "post",
+                        action: "/act/audio/trim",
+                        input { r#type: "hidden", name: "output", value: "{output}" }
+                        input { r#type: "hidden", name: field, value: "{value + step}" }
+                        input { r#type: "hidden", name: "next", value: "{path}" }
+                        button {
+                            r#type: "submit",
+                            class: "tiny",
+                            disabled: !enabled,
+                            "aria-label": "{label} {sign}1 dB",
+                            onclick: {
+                                let output = output.clone();
+                                let path = path.clone();
+                                move |evt: MouseEvent| {
+                                    evt.prevent_default();
+                                    send_fields(
+                                        "/act/audio/trim",
+                                        vec![("output", output.clone()), (field, (value + step).to_string())],
+                                        path.clone(),
+                                        nudge,
+                                        slot,
+                                    );
+                                }
+                            },
+                            "{sign}"
+                        }
+                    }
+                    if step < 0 {
+                        span { class: "mono tone-db", "{signed(value)} dB" }
+                    }
+                }
             }
         }
     }
@@ -912,6 +1029,33 @@ fn one_of_every_row() -> Read<AudioRead> {
             },
         ],
         max_delay_ms: 3000,
+        tone: crate::dx::read::audio::ToneRead {
+            installed: true,
+            profile: "music".to_string(),
+            profiles: vec![
+                crate::dx::read::audio::ProfileRead {
+                    id: "music".to_string(),
+                    label: "Music".to_string(),
+                },
+                crate::dx::read::audio::ProfileRead {
+                    id: "night".to_string(),
+                    label: "Night".to_string(),
+                },
+            ],
+            trims: vec![
+                crate::dx::read::audio::TrimRead {
+                    key: "card".to_string(),
+                    bass: 0,
+                    treble: -2,
+                },
+                crate::dx::read::audio::TrimRead {
+                    key: "hoco".to_string(),
+                    bass: 3,
+                    treble: 0,
+                },
+            ],
+            max_trim: 10,
+        },
         levels: vec![
             crate::dx::read::audio::BtControl {
                 name: "hoco HC3 A2DP".to_string(),

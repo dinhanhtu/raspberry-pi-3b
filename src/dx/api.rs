@@ -21,7 +21,7 @@ use dioxus::prelude::*;
 #[cfg(feature = "server")]
 use crate::config::Config;
 #[cfg(feature = "server")]
-use crate::host::{airplay, audio, bluetooth, calib, library, shape, sinks, wifi};
+use crate::host::{airplay, audio, bluetooth, calib, library, shape, sinks, tone, wifi};
 #[cfg(feature = "server")]
 use crate::mpd::client;
 #[cfg(feature = "server")]
@@ -106,6 +106,7 @@ pub async fn panel_audio() -> Result<Read<AudioRead>, ServerFnError> {
         sinks::all(),
         outputs,
         audio::bt_controls().await,
+        tone::snapshot(),
     )))
 }
 

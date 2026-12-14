@@ -426,3 +426,10 @@ tbody tr:last-child td { border-bottom: 0; }
 .seg .seg-item { flex: 1 1 0; min-width: 0; min-height: 36px; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 999px; background: none; color: var(--muted); font-size: 13px; font-weight: 600; backdrop-filter: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .seg button.seg-item:hover { background: var(--surface); color: var(--text); }
 .seg .seg-item.on { background: var(--accent-grad); color: var(--accent-fg); box-shadow: var(--glow); }
+
+/* Bass and treble steppers under an output: label, minus, dB, plus. */
+.row.tone { flex-wrap: nowrap; gap: 8px; margin-top: 6px; }
+.row.tone form { display: contents; }
+.row.tone .lbl { flex: 0 0 4.2em; color: var(--muted); font-size: 13px; }
+.row.tone button.tiny { flex: 0 0 auto; min-width: 40px; padding: 0 10px; }
+.row.tone .tone-db { flex: 1 1 0; text-align: center; font-size: 13px; }

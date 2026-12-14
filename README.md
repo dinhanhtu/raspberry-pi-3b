@@ -238,6 +238,20 @@ same frames to two places:
 That delay is the point: a Bluetooth speaker reaches you about a second after
 the wired one, and an ALSA `multi` cannot hold one branch back.
 
+### Sound profiles and tone
+
+Music / Movie / Night is one ten-band curve for every output, and each output
+(the wired card, each Bluetooth speaker) adds its own bass and treble trim of
+up to 10 dB on top. It is the ALSA `equal` plugin (`libasound2-plugin-equal`,
+the CAPS `Eq10` plugin; `deploy.sh` installs it): `asound.conf`'s default
+goes through `pidash_eq_card`, and every Bluetooth output through
+`pidash_eq:<mac>` (`deploy/alsa-pi-dash-eq.conf`), so MPD and the AirPlay router
+play through it and a change moves a running stream. Each curve is shifted down
+until no band boosts, so a profile trades loudness for shape and never clips.
+Without the plugin the panel hides the controls and `asound.conf` stays the
+plain card pin. State is `/var/lib/pi-dash/tone.conf`; band files are in
+`/var/lib/pi-dash/eq/`.
+
 While a sender session is up, AirPlay owns the outputs: the delay stage lets
 the card go and MPD is stopped, so the A2DP transport is free. When the session
 ends, both go back to MPD. A sink never blocks the router — each keeps at most

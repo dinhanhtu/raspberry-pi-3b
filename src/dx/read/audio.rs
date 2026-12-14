@@ -86,6 +86,33 @@ pub struct BtControl {
     pub level: Option<i64>,
 }
 
+/// One sound profile the panel offers.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ProfileRead {
+    pub id: String,
+    pub label: String,
+}
+
+/// One output's bass and treble, keyed by `card` or the speaker's label.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct TrimRead {
+    pub key: String,
+    pub bass: i8,
+    pub treble: i8,
+}
+
+/// The sound profile and the tone of each output. `installed` is false on a Pi
+/// without the equaliser plugin, and the panel then offers none of it.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ToneRead {
+    pub installed: bool,
+    pub profile: String,
+    pub profiles: Vec<ProfileRead>,
+    pub trims: Vec<TrimRead>,
+    /// The largest trim in dB either way: the host's rule, not the client's.
+    pub max_trim: i8,
+}
+
 impl AudioRead {
     #[cfg(feature = "server")]
     pub fn new(
@@ -95,6 +122,7 @@ impl AudioRead {
         sinks: Vec<crate::host::sinks::SinkShape>,
         outputs: Vec<crate::mpd::client::MpdOutput>,
         levels: Vec<crate::host::audio::BtControl>,
+        tone: crate::host::tone::Snapshot,
     ) -> AudioRead {
         AudioRead {
             status: Audio::from(status),
@@ -108,6 +136,7 @@ impl AudioRead {
             // number the action refuses.
             max_delay_ms: crate::host::shape::MAX_DELAY_MS,
             levels: levels.into_iter().map(BtControl::from).collect(),
+            tone: ToneRead::from(tone),
         }
     }
 }
@@ -134,6 +163,33 @@ mod from_host {
                 control: status.control,
                 level: status.level,
                 muted: status.muted,
+            }
+        }
+    }
+
+    impl From<crate::host::tone::Snapshot> for ToneRead {
+        fn from(tone: crate::host::tone::Snapshot) -> ToneRead {
+            use crate::host::tone::{Profile, TRIM_MAX};
+            ToneRead {
+                installed: tone.installed,
+                profile: tone.profile.id().to_string(),
+                profiles: Profile::ALL
+                    .into_iter()
+                    .map(|profile| ProfileRead {
+                        id: profile.id().to_string(),
+                        label: profile.label().to_string(),
+                    })
+                    .collect(),
+                trims: tone
+                    .trims
+                    .into_iter()
+                    .map(|(key, trim)| TrimRead {
+                        key,
+                        bass: trim.bass,
+                        treble: trim.treble,
+                    })
+                    .collect(),
+                max_trim: TRIM_MAX,
             }
         }
     }

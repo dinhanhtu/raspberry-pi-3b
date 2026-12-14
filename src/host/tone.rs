@@ -1,0 +1,447 @@
+// Sound profiles and per-output tone, through ALSA's ten-band equaliser.
+//
+// No sound server runs on the Pi, so the equaliser is the `equal` ALSA plugin
+// (libasound2-plugin-equal, which drives the CAPS `Eq10` LADSPA plugin) sitting
+// in front of each output: the wired card in `asound.conf`, and one per
+// Bluetooth speaker through the `pidash_eq:<mac>` PCM that
+// `deploy/alsa-pi-dash-eq.conf` defines. Every instance keeps its ten band
+// gains in a small file the plugin maps, so a change here moves the sound of a
+// player that is already running - nothing reopens.
+//
+// A profile is one curve for every output; each output then adds its own bass
+// and treble trim on top, which is how one Bluetooth speaker that is thin or
+// boomy is corrected without touching the others.
+
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{Mutex, OnceLock};
+
+/// Where the equaliser instances keep their band gains. The plugin runs inside
+/// whichever process plays (MPD, `aplay`), so the files are world-readable.
+pub const EQ_DIR: &str = "/var/lib/pi-dash/eq";
+
+/// The key of the wired card's trims; a speaker's key is its sink label.
+pub const CARD: &str = "card";
+
+/// The largest bass or treble trim, in dB either way.
+pub const TRIM_MAX: i8 = 10;
+
+/// The plugin's control names, lowest band first.
+const BANDS: [&str; 10] = [
+    "00. 31 Hz",
+    "01. 63 Hz",
+    "02. 125 Hz",
+    "03. 250 Hz",
+    "04. 500 Hz",
+    "05. 1 kHz",
+    "06. 2 kHz",
+    "07. 4 kHz",
+    "08. 8 kHz",
+    "09. 16 kHz",
+];
+
+/// The control value that leaves a band alone, and how many dB one step is,
+/// measured against the plugin (a value of 66 is about +3.5 dB, not flat).
+const UNITY: f32 = 62.0;
+const DB_PER_STEP: f32 = 0.72;
+
+/// How strongly each band follows the bass and the treble trim.
+const BASS: [f32; 10] = [1.0, 1.0, 1.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+const TREBLE: [f32; 10] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 1.0, 1.0];
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Profile {
+    #[default]
+    Music,
+    Movie,
+    Night,
+}
+
+impl Profile {
+    pub const ALL: [Profile; 3] = [Profile::Music, Profile::Movie, Profile::Night];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Profile::Music => "music",
+            Profile::Movie => "movie",
+            Profile::Night => "night",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Profile::Music => "Music",
+            Profile::Movie => "Movie",
+            Profile::Night => "Night",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Profile> {
+        Profile::ALL.into_iter().find(|profile| profile.id() == id)
+    }
+
+    /// The profile's shape in dB per band, 31 Hz to 16 kHz.
+    fn curve(self) -> [f32; 10] {
+        match self {
+            // Full range, a little warmth and air.
+            Profile::Music => [3.0, 3.0, 2.0, 0.0, 0.0, 0.0, 1.0, 2.0, 3.0, 2.0],
+            // Weight for explosions, presence for speech.
+            Profile::Movie => [5.0, 5.0, 3.0, 1.0, 0.0, 0.0, 2.0, 3.0, 1.0, 0.0],
+            // Rolled off at both ends, gentle at low volume.
+            Profile::Night => [-4.0, -3.0, -1.0, 0.0, 0.0, 0.0, 0.0, -2.0, -3.0, -5.0],
+        }
+    }
+}
+
+/// One output's bass and treble, in dB.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Trim {
+    pub bass: i8,
+    pub treble: i8,
+}
+
+/// The gain of every band for a profile and a trim, in dB. The curve is shifted
+/// down until its loudest band is at or below 0 dB: the plugin has no limiter,
+/// so a net boost would clip loud music.
+pub fn gains(profile: Profile, trim: Trim) -> [f32; 10] {
+    let mut gains = profile.curve();
+    for (band, gain) in gains.iter_mut().enumerate() {
+        *gain += f32::from(trim.bass) * BASS[band] + f32::from(trim.treble) * TREBLE[band];
+    }
+    let peak = gains.iter().copied().fold(f32::MIN, f32::max).max(0.0);
+    for gain in &mut gains {
+        *gain -= peak;
+    }
+    gains
+}
+
+/// The plugin's 0-100 control value for a gain in dB.
+fn control_value(db: f32) -> u8 {
+    (UNITY + db / DB_PER_STEP).round().clamp(0.0, 100.0) as u8
+}
+
+/// `amixer -s` input that sets all ten bands.
+fn script(profile: Profile, trim: Trim) -> String {
+    let mut text = String::new();
+    for (name, db) in BANDS.iter().zip(gains(profile, trim)) {
+        text.push_str(&format!("sset '{name}' {}%\n", control_value(db)));
+    }
+    text
+}
+
+/// Whether the plugin is on the machine. Without it `asound.conf` must not
+/// route "default" through it: a PCM that cannot open is a silent output.
+pub fn installed() -> bool {
+    Path::new("/usr/lib/ladspa/caps.so").exists()
+        && Path::new("/usr/share/alsa/alsa.conf.d/equal.conf").exists()
+}
+
+/// One equaliser instance the dashboard drives.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Output {
+    pub key: String,
+    ctl: String,
+    file: PathBuf,
+}
+
+impl Output {
+    pub fn card() -> Output {
+        Output {
+            key: CARD.to_string(),
+            ctl: "pidash_eq_card".to_string(),
+            file: Path::new(EQ_DIR).join("card.bin"),
+        }
+    }
+
+    /// A Bluetooth speaker, by the label its panel shows and its MAC.
+    pub fn speaker(label: &str, mac: &str) -> Output {
+        Output {
+            key: label.to_string(),
+            ctl: format!("pidash_eq:{mac}"),
+            file: Path::new(EQ_DIR).join(format!("bt-{mac}.bin")),
+        }
+    }
+}
+
+/// Set an instance's bands. Opening the control creates its file, which is then
+/// opened up so MPD (its own user) can map it.
+fn apply(output: &Output, profile: Profile, trim: Trim) -> Result<(), String> {
+    if let Some(dir) = output.file.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let mut child = Command::new("amixer")
+        .args(["-q", "-D", &output.ctl, "-s"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|err| format!("amixer: {err}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(script(profile, trim).as_bytes());
+    }
+    let done = child
+        .wait_with_output()
+        .map_err(|err| format!("amixer: {err}"))?;
+    let _ = std::fs::set_permissions(&output.file, std::fs::Permissions::from_mode(0o666));
+    if done.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{}: {}",
+            output.ctl,
+            String::from_utf8_lossy(&done.stderr).trim()
+        ))
+    }
+}
+
+struct Inner {
+    profile: Profile,
+    trims: BTreeMap<String, Trim>,
+    outputs: Vec<Output>,
+    file: PathBuf,
+}
+
+static INNER: OnceLock<Mutex<Inner>> = OnceLock::new();
+
+/// `profile<TAB>id`, then `trim<TAB>key<TAB>bass<TAB>treble` per output.
+pub fn render(profile: Profile, trims: &BTreeMap<String, Trim>) -> String {
+    let mut text = format!("profile\t{}\n", profile.id());
+    for (key, trim) in trims {
+        text.push_str(&format!("trim\t{key}\t{}\t{}\n", trim.bass, trim.treble));
+    }
+    text
+}
+
+/// Unknown or malformed lines are dropped, as the other knob files do.
+pub fn parse(text: &str) -> (Profile, BTreeMap<String, Trim>) {
+    let mut profile = Profile::default();
+    let mut trims = BTreeMap::new();
+    for line in text.lines() {
+        let mut parts = line.split('\t');
+        match parts.next() {
+            Some("profile") => {
+                if let Some(found) = parts.next().and_then(|id| Profile::from_id(id.trim())) {
+                    profile = found;
+                }
+            }
+            Some("trim") => {
+                let key = parts.next().map(str::trim).unwrap_or_default();
+                let bass = parts.next().and_then(|v| v.trim().parse::<i8>().ok());
+                let treble = parts.next().and_then(|v| v.trim().parse::<i8>().ok());
+                if let (false, Some(bass), Some(treble)) = (key.is_empty(), bass, treble) {
+                    trims.insert(
+                        key.to_string(),
+                        Trim {
+                            bass: bass.clamp(-TRIM_MAX, TRIM_MAX),
+                            treble: treble.clamp(-TRIM_MAX, TRIM_MAX),
+                        },
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+    (profile, trims)
+}
+
+/// Load the saved profile and trims, and put every output's bands where they
+/// say. Run before the player starts, so the first note is already shaped.
+pub fn start(file: &Path, outputs: Vec<Output>) {
+    let (profile, mut trims) = std::fs::read_to_string(file)
+        .map(|text| parse(&text))
+        .unwrap_or_default();
+    trims.retain(|key, _| outputs.iter().any(|output| &output.key == key));
+    if installed() {
+        for output in &outputs {
+            let trim = trims.get(&output.key).copied().unwrap_or_default();
+            if let Err(err) = apply(output, profile, trim) {
+                eprintln!("tone: {err}");
+            }
+        }
+    }
+    let _ = INNER.set(Mutex::new(Inner {
+        profile,
+        trims,
+        outputs,
+        file: file.to_path_buf(),
+    }));
+}
+
+/// What the panel shows.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Snapshot {
+    pub installed: bool,
+    pub profile: Profile,
+    pub trims: Vec<(String, Trim)>,
+}
+
+pub fn snapshot() -> Snapshot {
+    let Some(inner) = INNER.get() else {
+        return Snapshot::default();
+    };
+    let inner = inner.lock().expect("tone lock");
+    Snapshot {
+        installed: installed(),
+        profile: inner.profile,
+        trims: inner
+            .outputs
+            .iter()
+            .map(|output| {
+                (
+                    output.key.clone(),
+                    inner.trims.get(&output.key).copied().unwrap_or_default(),
+                )
+            })
+            .collect(),
+    }
+}
+
+fn save(inner: &Inner) -> Result<(), String> {
+    if let Some(parent) = inner.file.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    std::fs::write(&inner.file, render(inner.profile, &inner.trims))
+        .map_err(|err| format!("{}: {err}", inner.file.display()))
+}
+
+fn ready() -> Result<&'static Mutex<Inner>, String> {
+    if !installed() {
+        return Err("tone needs libasound2-plugin-equal on the Pi".to_string());
+    }
+    INNER
+        .get()
+        .ok_or_else(|| "the tone controls have not started".to_string())
+}
+
+/// Switch every output to a profile.
+pub fn set_profile(profile: Profile) -> Result<(), String> {
+    let mut inner = ready()?.lock().expect("tone lock");
+    inner.profile = profile;
+    save(&inner)?;
+    for output in &inner.outputs {
+        let trim = inner.trims.get(&output.key).copied().unwrap_or_default();
+        apply(output, profile, trim)?;
+    }
+    Ok(())
+}
+
+/// Move one output's bass and/or treble; `None` leaves that half alone.
+pub fn set_trim(key: &str, bass: Option<i8>, treble: Option<i8>) -> Result<(), String> {
+    let mut inner = ready()?.lock().expect("tone lock");
+    let Some(output) = inner
+        .outputs
+        .iter()
+        .find(|output| output.key == key)
+        .cloned()
+    else {
+        return Err(format!("no output named {key:?}"));
+    };
+    let mut trim = inner.trims.get(key).copied().unwrap_or_default();
+    if let Some(bass) = bass {
+        trim.bass = bass.clamp(-TRIM_MAX, TRIM_MAX);
+    }
+    if let Some(treble) = treble {
+        trim.treble = treble.clamp(-TRIM_MAX, TRIM_MAX);
+    }
+    inner.trims.insert(key.to_string(), trim);
+    save(&inner)?;
+    apply(&output, inner.profile, trim)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_profile_ever_boosts_a_band() {
+        for profile in Profile::ALL {
+            for bass in [-TRIM_MAX, 0, TRIM_MAX] {
+                for treble in [-TRIM_MAX, 0, TRIM_MAX] {
+                    let gains = gains(profile, Trim { bass, treble });
+                    let peak = gains.iter().copied().fold(f32::MIN, f32::max);
+                    assert!(peak <= 0.0 + f32::EPSILON, "{profile:?} {bass} {treble}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_profile_keeps_its_shape_below_its_peak() {
+        // Music peaks at +3 dB, so the 500 Hz band that it leaves alone ends
+        // 3 dB under the bass it lifts.
+        let gains = gains(Profile::Music, Trim::default());
+        assert_eq!(gains[0], 0.0);
+        assert_eq!(gains[4], -3.0);
+        // Night has nothing above 0 dB, so it is not shifted at all.
+        assert_eq!(super::gains(Profile::Night, Trim::default())[0], -4.0);
+        assert_eq!(super::gains(Profile::Night, Trim::default())[5], 0.0);
+    }
+
+    #[test]
+    fn a_trim_moves_its_own_end_of_the_spectrum() {
+        let flat = gains(Profile::Night, Trim::default());
+        let bassy = gains(
+            Profile::Night,
+            Trim {
+                bass: -6,
+                treble: 0,
+            },
+        );
+        assert_eq!(bassy[0], flat[0] - 6.0);
+        assert_eq!(bassy[3], flat[3] - 3.0);
+        assert_eq!(bassy[5], flat[5]);
+        let bright = gains(
+            Profile::Night,
+            Trim {
+                bass: 0,
+                treble: -4,
+            },
+        );
+        assert_eq!(bright[9], flat[9] - 4.0);
+        assert_eq!(bright[7], flat[7] - 2.0);
+        assert_eq!(bright[2], flat[2]);
+    }
+
+    #[test]
+    fn gain_maps_to_the_plugins_scale() {
+        assert_eq!(control_value(0.0), 62);
+        assert_eq!(control_value(-3.0), 58);
+        assert_eq!(control_value(-100.0), 0);
+        assert_eq!(control_value(100.0), 100);
+    }
+
+    #[test]
+    fn the_script_sets_every_band_once() {
+        let text = script(Profile::Music, Trim::default());
+        assert_eq!(text.lines().count(), 10);
+        assert!(text.starts_with("sset '00. 31 Hz' 62%\n"));
+        assert!(text.contains("sset '04. 500 Hz' 58%\n"));
+    }
+
+    #[test]
+    fn the_saved_file_round_trips_and_forgives_junk() {
+        let mut trims = BTreeMap::new();
+        trims.insert(
+            "HOCO".to_string(),
+            Trim {
+                bass: -3,
+                treble: 4,
+            },
+        );
+        let text = render(Profile::Night, &trims);
+        assert_eq!(parse(&text), (Profile::Night, trims));
+        let (profile, trims) = parse("profile\tdisco\ntrim\tHOCO\tx\t1\ntrim\tFosi\t99\t-99\n\n");
+        assert_eq!(profile, Profile::Music);
+        assert_eq!(
+            trims.get("Fosi"),
+            Some(&Trim {
+                bass: TRIM_MAX,
+                treble: -TRIM_MAX
+            })
+        );
+        assert_eq!(trims.len(), 1);
+    }
+}

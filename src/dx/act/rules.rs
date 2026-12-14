@@ -42,7 +42,31 @@ pub mod player {
 }
 
 pub mod audio {
+    use crate::host::tone::{Profile, TRIM_MAX};
     use crate::host::{shape, sinks};
+
+    pub fn profile(value: Option<&str>) -> Result<Profile, String> {
+        let id = value.ok_or_else(|| "no profile chosen".to_string())?;
+        Profile::from_id(id).ok_or_else(|| format!("no profile named {id:?}"))
+    }
+
+    /// An output's tone: which output, and either or both trims, in range.
+    pub fn tone(
+        output: Option<&str>,
+        bass: Option<i8>,
+        treble: Option<i8>,
+    ) -> Result<(&str, Option<i8>, Option<i8>), String> {
+        let output = output.ok_or_else(|| "no output sent".to_string())?;
+        if bass.is_none() && treble.is_none() {
+            return Err("nothing to change".to_string());
+        }
+        for value in [bass, treble].into_iter().flatten() {
+            if !(-TRIM_MAX..=TRIM_MAX).contains(&value) {
+                return Err(format!("tone beyond {TRIM_MAX} dB"));
+            }
+        }
+        Ok((output, bass, treble))
+    }
 
     pub fn volume(value: Option<i64>) -> Option<i64> {
         value.filter(|level| (0..=100).contains(level))
@@ -211,6 +235,30 @@ mod tests {
             ))
         );
         assert_eq!(audio::card(None), Err("no card chosen".into()));
+    }
+
+    #[test]
+    fn a_tone_change_names_its_output_and_stays_in_range() {
+        assert_eq!(
+            audio::tone(Some("card"), Some(-3), None),
+            Ok(("card", Some(-3), None))
+        );
+        assert_eq!(
+            audio::tone(None, Some(1), None),
+            Err("no output sent".into())
+        );
+        assert_eq!(
+            audio::tone(Some("card"), None, None),
+            Err("nothing to change".into())
+        );
+        assert!(audio::tone(Some("card"), Some(11), None).is_err());
+        assert!(audio::tone(Some("card"), None, Some(-11)).is_err());
+        assert_eq!(
+            audio::profile(Some("night")),
+            Ok(crate::host::tone::Profile::Night)
+        );
+        assert!(audio::profile(Some("disco")).is_err());
+        assert!(audio::profile(None).is_err());
     }
 
     #[test]

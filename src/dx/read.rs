@@ -144,6 +144,8 @@ pub struct AudioRead {
     /// sits beside that speaker's delay, so the Bluetooth page only manages
     /// connections.
     pub levels: Vec<audio::BtControl>,
+    /// The sound profile and every output's bass and treble.
+    pub tone: audio::ToneRead,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]

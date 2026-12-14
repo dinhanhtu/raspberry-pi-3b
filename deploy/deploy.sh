@@ -63,6 +63,7 @@ fi
 echo "==> deploying to $TARGET"
 rsync -az "$BIN" "$TARGET:/tmp/pi-dash.new"
 rsync -az deploy/pi-dash.service "$TARGET:/tmp/pi-dash.service"
+rsync -az deploy/alsa-pi-dash-eq.conf "$TARGET:/tmp/alsa-pi-dash-eq.conf"
 ssh "$TARGET" '
 set -e
 # Keep the binary that is running now; a failed start below rolls back to it.
@@ -86,6 +87,33 @@ sudo install -d -m 0755 /etc/systemd/system/shairport-sync.service.d
 printf "[Service]\nExecStartPre=-/bin/sh -c \"echo 0 > /run/pi-dash/airplay.state\"\n" \
     | sudo tee /etc/systemd/system/shairport-sync.service.d/pi-dash.conf >/dev/null
 sudo systemctl daemon-reload
+# Sound profiles and tone: ALSA equal plugin (CAPS Eq10). The dashboard falls
+# back to a plain asound.conf without it, so a failed install never mutes the Pi.
+if [ ! -e /usr/lib/ladspa/caps.so ] || [ ! -e /usr/share/alsa/alsa.conf.d/equal.conf ]; then
+    sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y libasound2-plugin-equal \
+        || echo "warning: libasound2-plugin-equal not installed — no sound profiles" >&2
+fi
+sudo install -d -m 0755 /etc/alsa/conf.d /var/lib/pi-dash/eq
+sudo install -m 0644 /tmp/alsa-pi-dash-eq.conf /etc/alsa/conf.d/60-pi-dash-eq.conf
+rm -f /tmp/alsa-pi-dash-eq.conf
+# MPD plays each Bluetooth output through that speaker equaliser. Its band
+# file is made here, world-writable, because MPD runs as its own user.
+if [ -e /usr/lib/ladspa/caps.so ]; then
+    mpd_changed=0
+    for f in /etc/mpd.d/bt-*.conf; do
+        [ -e "$f" ] || continue
+        if grep -qE "bluealsa:DEV=[0-9A-Fa-f:]+,PROFILE=a2dp" "$f"; then
+            sudo sed -i -E "s#bluealsa:DEV=([0-9A-Fa-f:]+),PROFILE=a2dp#pidash_eq:\1#" "$f"
+            mpd_changed=1
+        fi
+        mac=$(sed -n "s/.*pidash_eq:\([0-9A-Fa-f:]*\).*/\1/p" "$f" | head -1)
+        if [ -n "$mac" ]; then
+            sudo amixer -q -D "pidash_eq:$mac" sget "00. 31 Hz" >/dev/null 2>&1 || true
+            sudo chmod 0666 "/var/lib/pi-dash/eq/bt-$mac.bin" 2>/dev/null || true
+        fi
+    done
+    if [ "$mpd_changed" = 1 ]; then sudo systemctl restart mpd; fi
+fi
 # The AirPlay router captures the loopback card, so the module has to be there
 # before the dashboard opens it. modules-load.d keeps it across reboots.
 printf "snd-aloop\n" | sudo tee /etc/modules-load.d/pi-dash.conf >/dev/null

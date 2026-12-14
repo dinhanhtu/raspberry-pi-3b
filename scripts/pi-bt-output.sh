@@ -4,6 +4,9 @@
 # No sound server runs on the Pi: BlueALSA is what gives ALSA an A2DP *source*
 # PCM per connected device, so the speaker is addressable as
 # bluealsa:DEV=<mac>,PROFILE=a2dp and MPD opens it as just another ALSA output.
+# When the ALSA equaliser is installed (deploy/deploy.sh does that) the output
+# opens pidash_eq:<mac> instead: the same PCM with the dashboard's sound
+# profile and tone trim in front of it.
 # Two outputs enabled at once is how one track reaches the wired card and the
 # speaker together.
 #
@@ -41,6 +44,14 @@ bluetoothctl info "$mac" | grep -qE '^[[:space:]]+Connected: yes' || {
     exit 1
 }
 
+device="bluealsa:DEV=$mac,PROFILE=a2dp"
+if [ -e /usr/lib/ladspa/caps.so ] && [ -e /etc/alsa/conf.d/60-pi-dash-eq.conf ]; then
+    device="pidash_eq:$mac"
+    install -d -m 0755 /var/lib/pi-dash/eq
+    amixer -q -D "$device" sget "00. 31 Hz" >/dev/null 2>&1 || true
+    chmod 0666 "/var/lib/pi-dash/eq/bt-$mac.bin" 2>/dev/null || true
+fi
+
 echo "==> MPD output"
 install -d /etc/mpd.d
 cat > "/etc/mpd.d/bt-$slug.conf" <<CONF
@@ -49,7 +60,7 @@ cat > "/etc/mpd.d/bt-$slug.conf" <<CONF
 audio_output {
     type    "alsa"
     name    "$NAME"
-    device  "bluealsa:DEV=$mac,PROFILE=a2dp"
+    device  "$device"
     mixer_type "software"
 }
 CONF
