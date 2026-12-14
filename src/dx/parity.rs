@@ -458,6 +458,48 @@ async fn the_player_page_is_the_page_the_fixture_recorded() {
     }
 }
 
+/// The five pages of the second phase, each held to its own capture: the page
+/// answers, and every fragment the topcoat build polled for it is gone. The
+/// root test above covers the player's fragments; these are the others, and a
+/// fixture that records none for a page that polled one would hide a missing
+/// 404, so the set of fragments is pinned to the paths the topcoat panels used.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_fragments_the_phase_two_pages_polled_answer_404() {
+    let polled = [
+        ("bluetooth", vec!["/frag/bluetooth?next=%2Fbluetooth"]),
+        ("wifi", vec!["/frag/wifi?next=%2Fwifi"]),
+        (
+            "system",
+            vec![
+                "/frag/audio/frames",
+                "/frag/audio?next=%2Fsystem",
+                "/frag/system?next=%2Fsystem",
+            ],
+        ),
+        ("library", vec!["/frag/library?next=%2Flibrary"]),
+        ("browse", vec![]),
+    ];
+    for (name, expected) in polled {
+        let value = fixture(name);
+        let page = value["page"].as_str().expect("the page");
+        assert_eq!(page, format!("/{name}"), "{name}.json records another path");
+        let recorded: BTreeSet<String> = value["live_fragments"]
+            .as_object()
+            .map(|map| map.keys().cloned().collect())
+            .unwrap_or_default();
+        let expected: BTreeSet<String> = expected.into_iter().map(String::from).collect();
+        assert_eq!(recorded, expected, "{name}.json polled other fragments");
+
+        let answer = get(page).await;
+        assert_eq!(answer.status, StatusCode::OK, "GET {page}");
+        for path in &recorded {
+            let answer = get(path).await;
+            assert_eq!(answer.status, StatusCode::NOT_FOUND, "GET {path}");
+            assert!(!answer.is_a_page(), "GET {path} rendered a page");
+        }
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_bluetooth_page_is_the_page_the_fixture_recorded() {
     let value = fixture("bluetooth");
