@@ -221,34 +221,38 @@ fn Card(read: Read<CalibRead>) -> Element {
                             }
                             label { class: "muted small",
                                 "recording "
-                                input {
-                                    key: "{label}-{picks}",
-                                    r#type: "file",
-                                    accept: "audio/*",
-                                    "data-cal-file": "{label}",
-                                    onchange: {
-                                        let label = label.clone();
-                                        move |evt: FormEvent| {
-                                            let Some(file) = evt.files().into_iter().next() else {
-                                                return;
-                                            };
-                                            if !bench.claim_idle() {
-                                                return;
-                                            }
+                                // A `key` only counts on the root of a loop body, so a one-item loop is how
+                                // a pick rebuilds the input empty and lets the same file be chosen again.
+                                for pick in [picks] {
+                                    input {
+                                        key: "{label}-{pick}",
+                                        r#type: "file",
+                                        accept: "audio/*",
+                                        "data-cal-file": "{label}",
+                                        onchange: {
                                             let label = label.clone();
-                                            spawn(async move {
-                                                match file.read_bytes().await {
-                                                    Ok(bytes) => {
-                                                        steps::from_file(bench, label, bytes.to_vec(), max).await;
-                                                    }
-                                                    Err(why) => {
-                                                        bench.say(why.to_string());
-                                                        bench.set_phase(Phase::Idle);
-                                                    }
+                                            move |evt: FormEvent| {
+                                                let Some(file) = evt.files().into_iter().next() else {
+                                                    return;
+                                                };
+                                                if !bench.claim_idle() {
+                                                    return;
                                                 }
-                                            });
-                                        }
-                                    },
+                                                let label = label.clone();
+                                                spawn(async move {
+                                                    match file.read_bytes().await {
+                                                        Ok(bytes) => {
+                                                            steps::from_file(bench, label, bytes.to_vec(), max).await;
+                                                        }
+                                                        Err(why) => {
+                                                            bench.say(why.to_string());
+                                                            bench.set_phase(Phase::Idle);
+                                                        }
+                                                    }
+                                                });
+                                            }
+                                        },
+                                    }
                                 }
                             }
                         }

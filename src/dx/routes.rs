@@ -5,6 +5,13 @@
 // rest are routes already - so the nav link, the `aria-current` and a bookmark
 // all work - over a notice that names the page. A path this enum does not own
 // falls to the catch-all.
+//
+// The derive parses the catch-all's segments with an `Infallible` error, then
+// passes that error to a constructor: rustc calls it unreachable. The warning is
+// raised inside the generated impl, which an attribute on the enum does not
+// reach, and nothing else in this file is more than a one-line wrapper.
+#![allow(unreachable_code)]
+
 use dioxus::prelude::*;
 
 use super::panel::missing::Missing;
