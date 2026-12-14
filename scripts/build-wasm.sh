@@ -31,10 +31,15 @@ need() {
     }
 }
 need cargo "install Rust"
-rustup target list --installed 2>/dev/null | grep -qx wasm32-unknown-unknown || {
-    echo "missing the wasm target: rustup target add wasm32-unknown-unknown" >&2
-    exit 1
-}
+# On a rustup toolchain the wasm std is a component that has to be added; a nix
+# (or other sysroot) toolchain carries it already and has no rustup to ask, so
+# the check only runs when rustup is the one managing targets.
+if command -v rustup >/dev/null 2>&1; then
+    rustup target list --installed 2>/dev/null | grep -qx wasm32-unknown-unknown || {
+        echo "missing the wasm target: rustup target add wasm32-unknown-unknown" >&2
+        exit 1
+    }
+fi
 
 WANT="$(awk '/^name = "wasm-bindgen"$/{found=1} found && /^version = /{gsub(/[version = "]/, ""); print; exit}' Cargo.lock)"
 [[ -n "$WANT" ]] || { echo "no wasm-bindgen in Cargo.lock" >&2; exit 1; }

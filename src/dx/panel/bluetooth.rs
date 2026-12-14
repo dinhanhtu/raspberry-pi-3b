@@ -2,8 +2,8 @@
 // every speaker whose link is open, and every known device with the actions its
 // state allows.
 //
-// The markup is the topcoat panel's (`src/app/frag/bluetooth.rs`) - the same
-// card, the same badges in the same order, the same five forms carrying the
+// The markup is the one the deployed dashboard showed - the same card, the
+// same badges in the same order, the same five forms carrying the
 // same field names - so the parity gate can hold the port to the capture.
 //
 // A device's action is a submit button that names itself: the browser would

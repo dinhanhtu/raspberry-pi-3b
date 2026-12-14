@@ -18,8 +18,11 @@ use crate::chirp::{CHIRP_MS, sweep};
 use crate::host::{airplay, shape, sinks};
 
 /// The recording's pairs, with the longest delay the router can set as the
-/// widest gap a speaker may have put between its copy and the wired one.
-pub fn pairs(samples: &[i16], rate: u32) -> Result<Vec<[f32; 2]>, String> {
+/// widest gap a speaker may have put between its copy and the wired one. The
+/// client runs `crate::chirp::pairs` and posts the pairs; only these tests still
+/// exercise the correlator against the chirp files this module streams.
+#[cfg(test)]
+fn pairs(samples: &[i16], rate: u32) -> Result<Vec<[f32; 2]>, String> {
     crate::chirp::pairs(samples, rate, shape::MAX_DELAY_MS)
 }
 

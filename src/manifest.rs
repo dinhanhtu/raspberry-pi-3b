@@ -1,9 +1,10 @@
 // What "Add to home screen" installs, as one string: the icons, the theme
-// colour and the display mode live here, and both front-ends serve these bytes.
-// `layout::shell` / `dx::shell` carry the matching `<meta name="theme-color">`.
+// colour and the display mode live here. The server serves these bytes;
+// `dx::shell` carries the matching `<meta name="theme-color">`.
 
 /// Inline so the icons, the theme colour and the display mode live in one
-/// place; `layout::shell` carries the matching `<meta name="theme-color">`.
+/// place; `dx::shell` carries the matching `<meta name="theme-color">`.
+#[cfg(any(feature = "server", test))]
 pub const MANIFEST: &str = r##"{
   "name": "pi-dash",
   "short_name": "pi-dash",

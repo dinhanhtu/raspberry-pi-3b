@@ -1,10 +1,10 @@
 // The Dioxus front-end. Both halves live here: the components the wasm build
 // hydrates and the `#[server]` functions the Pi answers with. The host layer
-// under `crate::host` is shared with the topcoat front-end, unchanged.
+// under `crate::host` is the Pi's, untouched by the front-end that reads it.
 //
 // Build:
 //   client  ./scripts/build-wasm.sh
-//   server  cargo build --no-default-features --features server
+//   server  cargo build            (the `server` feature is the default)
 //
 // The binary serves the embedded bundle itself, so nothing else is deployed and
 // no `dx` step exists.

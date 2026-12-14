@@ -187,4 +187,18 @@ mod tests {
         let arrived = keep_read(None, Ok(Read::<u32>::failed("mpd: refused")));
         assert_eq!(arrived.expect("a message is still an answer").value, 0);
     }
+
+    #[test]
+    fn a_good_poll_clears_the_message_left_by_a_bad_one() {
+        // The panel is showing a stale value with the host's message beside it;
+        // a poll that finally answers must drop the message, not keep it.
+        let stale = Some(Read {
+            value: 40u32,
+            error: Some("amixer: not found".into()),
+        });
+        let fresh =
+            keep_read(stale, Ok(Read::ok(41))).expect("the recovered value stays on screen");
+        assert_eq!(fresh.value, 41);
+        assert_eq!(fresh.error, None, "the stale marker did not clear");
+    }
 }

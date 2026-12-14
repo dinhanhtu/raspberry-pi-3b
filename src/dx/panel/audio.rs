@@ -1,8 +1,8 @@
 // The audio panel: the card the player's sound leaves by, the wired stage that
 // levels and delays it, and every speaker the router can reach.
 //
-// The markup is the topcoat panel's (`src/app/frag/audio.rs`) - the same card,
-// the same headings, the same seven forms carrying the same field names - so a
+// The markup is the one the deployed dashboard showed - the same card, the
+// same headings, the same seven forms carrying the same field names - so a
 // reader's page keeps its shape when the front-end changes, and the parity gate
 // can hold the port to the capture.
 //

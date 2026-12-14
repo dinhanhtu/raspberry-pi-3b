@@ -3,8 +3,8 @@
 // The Pi cannot hear its own speakers, so the phone is the microphone and the
 // clock: it records from before the chirps until after the copies have arrived,
 // decodes the take and thins it to the correlator's rate. This module is that
-// half - one take in, samples out - and replaces `assets/calibrate.js`'s
-// capture and decode; the measurement page that drives it is `panel::calibrate`.
+// half - one take in, samples out - and is the capture and decode the
+// measurement runs; the page that drives it is `panel::calibrate`.
 //
 // The browser objects live in `capture` and `decode` and exist only in the
 // client. What a take is, and the arithmetic that shapes it, is in `signal` and
@@ -25,7 +25,7 @@ mod decode;
 pub use decode::file;
 pub mod signal;
 
-/// One recording, mono and thinned to [`signal::RATE`], the rate `calib::pairs`
+/// One recording, mono and thinned to [`signal::RATE`], the rate `chirp::pairs`
 /// takes as it is.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Take {

@@ -3,21 +3,18 @@ name = "pi-dash"
 version = "2.0.0"
 edition = "2024"
 rust-version = "1.85"
-description = "Raspberry Pi 3B audio dashboard: server-rendered topcoat app over MPD, ALSA, minidlna, Bluetooth and WiFi"
+description = "Raspberry Pi 3B audio dashboard: a Dioxus client and server over MPD, ALSA, minidlna, Bluetooth and WiFi"
 license = "PolyForm-Noncommercial-1.0.0"
 publish = false
 
 [features]
-# The shipped front-end. `dioxus` takes over in INFRA-005; until then the
-# default build (and the deploy) stays on topcoat so a half-ported panel is
-# never what the Pi serves.
-default = ["topcoat"]
-# The host layer (MPD, ALSA, Bluetooth, WiFi, minidlna, subprocesses) is shared
-# by both front-ends, so its deps follow either one and are absent from the
-# wasm build.
-topcoat = ["dep:topcoat", "host"]
-# The port. The client half is built for wasm32 with `web`, the server half for
-# the Pi with `server`; both link the same `#[server]` functions and components.
+# pi-dash is a Dioxus app: a wasm client (`web`) and the Pi's server binary
+# (`server`) share the same components and `#[server]` functions. `server` is
+# the default because it is what the Pi runs; the wasm bundle is built
+# explicitly for `wasm32-unknown-unknown` with `web`.
+default = ["server"]
+# The client half is built for wasm32 with `web`, the server half for the Pi
+# with `server`; both link the same `#[server]` functions and components.
 dioxus = ["dep:dioxus"]
 web = [
     "dioxus", "dioxus/web", "dep:gloo-timers", "dep:gloo-net",
@@ -25,12 +22,12 @@ web = [
     "dep:serde_json",
 ]
 server = ["dioxus", "dioxus/server", "host", "dep:axum"]
-# What the Pi-side binary needs whatever draws the pages. rusqlite and libc are
-# host-only: a wasm client has no filesystem index and no statvfs.
+# The host layer (MPD, ALSA, Bluetooth, WiFi, minidlna, subprocesses) the Pi
+# binary runs behind the pages. rusqlite and libc are host-only: a wasm client
+# has no filesystem index and no statvfs.
 host = ["dep:tokio", "dep:rusqlite", "dep:libc"]
 
 [dependencies]
-topcoat = { version = "=0.12.1", optional = true, default-features = false, features = ["router", "view", "serve", "discover"] }
 dioxus = { version = "=0.7.10", optional = true, default-features = false, features = ["lib", "launch", "fullstack", "router"] }
 tokio = { version = "1", optional = true, features = ["rt-multi-thread", "macros", "process", "time", "sync"] }
 serde = { version = "1", features = ["derive"] }

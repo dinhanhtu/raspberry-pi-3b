@@ -5,9 +5,9 @@
 pub mod airplay;
 pub mod audio;
 pub mod bluetooth;
-// The correlator in here is the topcoat route's; the port's phone runs it in the
-// client (FE-010) and posts only the pairs, so a server-only build never calls it.
-#[cfg_attr(not(feature = "topcoat"), allow(dead_code))]
+// The run's state and the chirp files it streams. The correlator the phone's
+// take needs lives in `crate::chirp`, shared with the wasm client, which is
+// what runs it: the server only recomputes the median to check a posted take.
 pub mod calib;
 pub mod library;
 pub mod shape;

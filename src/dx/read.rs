@@ -32,12 +32,14 @@ pub struct Read<T> {
     pub error: Option<String>,
 }
 
+#[cfg(any(feature = "server", test))]
 impl<T> Read<T> {
     pub fn ok(value: T) -> Read<T> {
         Read { value, error: None }
     }
 }
 
+#[cfg(any(feature = "server", test))]
 impl<T: Default> Read<T> {
     /// The host's own message, rendered as it arrived: "amixer: not found" tells
     /// a reader more than "could not read the audio".

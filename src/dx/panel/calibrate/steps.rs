@@ -3,7 +3,7 @@
 // The Pi cannot hear its own speakers, so the phone is both the microphone and
 // the clock: it records from before the chirp until after both copies have
 // arrived, finds them itself (`chirp::pairs`) and posts only the arrival times.
-// This is `assets/calibrate.js` in the port; the words are the same.
+// This is the measurement's client script; the phone runs it, not the Pi.
 //
 // Every route answers `ok`/`err`; a failed round is reported next to the speaker
 // that caused it. A step that fails leaves the Pi's run open, so a retry does not

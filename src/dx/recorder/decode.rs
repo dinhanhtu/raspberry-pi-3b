@@ -59,7 +59,7 @@ async fn render(bytes: JsValue) -> Result<Take, Fault> {
         .map(|index| decoded.get_channel_data(index))
         .collect::<Result<Vec<_>, _>>()
         .map_err(unreadable)?;
-    let mut mixed = signal::mono(&channels, kept);
+    let mixed = signal::mono(&channels, kept);
 
     let offline = OfflineAudioContext::new_with_number_of_channels_and_length_and_sample_rate(
         1,
@@ -71,7 +71,7 @@ async fn render(bytes: JsValue) -> Result<Take, Fault> {
     let copy = offline
         .create_buffer(1, kept as u32, sample_rate)
         .map_err(unreadable)?;
-    copy.copy_to_channel(&mut mixed, 0).map_err(unreadable)?;
+    copy.copy_to_channel(&mixed, 0).map_err(unreadable)?;
     source.set_buffer(Some(&copy));
     source
         .connect_with_audio_node(&offline.destination())

@@ -106,7 +106,9 @@ pub struct Reply {
 
 impl Reply {
     /// A refusal: the run could not go on, and the page shows the reason next to
-    /// the button that caused it.
+    /// the button that caused it. The client reads replies; only the server
+    /// builds this one.
+    #[cfg(feature = "server")]
     pub fn failure(err: impl Into<String>) -> Reply {
         Reply {
             ok: false,

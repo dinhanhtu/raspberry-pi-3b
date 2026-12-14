@@ -1,6 +1,7 @@
 // Display formatting and the two-way encoding the redirect flash needs.
 // Every number the pages show passes through here so the units stay uniform.
 
+#[cfg(any(feature = "server", test))]
 use std::time::SystemTime;
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -73,6 +74,7 @@ pub fn pressure_tone(percent: f64) -> &'static str {
     }
 }
 
+#[cfg(any(feature = "server", test))]
 pub fn ago(at: Option<SystemTime>) -> String {
     let Some(at) = at else { return "never".into() };
     let Ok(elapsed) = SystemTime::now().duration_since(at) else {

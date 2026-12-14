@@ -2,10 +2,11 @@
 # Cross-build the dashboard for the Pi and roll it out over SSH.
 #
 # The binary is static armv7 (musl), so the card's armhf userland needs no Rust
-# and no libraries: the whole dashboard is one file, CSS and JS included.
+# and no libraries: the whole dashboard is one file — the wasm client bundle is
+# built first and embedded into it, CSS and JS included.
 #
 # Usage: ./deploy/deploy.sh [user@host]   (default travis@raspberrypi.local)
-#        ./deploy/deploy.sh --build-only  (just produce the armv7 binary)
+#        ./deploy/deploy.sh --build-only  (bundle + armv7 binary, no deploy)
 
 set -euo pipefail
 
@@ -34,6 +35,14 @@ if [[ -z "$BUILD_ONLY" ]]; then
 fi
 
 cd "$REPO"
+
+# The client half first: build.rs embeds whatever it leaves in
+# target/wasm-bindgen into the server binary, so the bundle has to exist before
+# the armv7 build below. build-wasm.sh also enforces the 3 MB gzipped budget and
+# exits non-zero if the bundle is over it, failing the deploy here.
+echo "==> client bundle"
+./scripts/build-wasm.sh --release
+
 echo "==> tests"
 cargo test --quiet
 
@@ -56,6 +65,8 @@ rsync -az "$BIN" "$TARGET:/tmp/pi-dash.new"
 rsync -az deploy/pi-dash.service "$TARGET:/tmp/pi-dash.service"
 ssh "$TARGET" '
 set -e
+# Keep the binary that is running now; a failed start below rolls back to it.
+if [ -f /mnt/data/pi-dash ]; then sudo cp -a /mnt/data/pi-dash /mnt/data/pi-dash.prev; fi
 sudo install -m 0755 /tmp/pi-dash.new /mnt/data/pi-dash
 sudo install -m 0644 /tmp/pi-dash.service /etc/systemd/system/pi-dash.service
 # The FIFO has to exist before mpd opens its pipe output on the next boot;
@@ -87,8 +98,25 @@ sudo systemctl enable pi-dash.service
 sudo systemctl restart pi-dash.service
 rm -f /tmp/pi-dash.new /tmp/pi-dash.service
 sleep 1
-systemctl is-active pi-dash.service
-curl -fsS http://127.0.0.1:8080/ | grep -q "<title>pi-dash"
+# A start that fails, or a server that does not serve its own page, is rolled
+# back to the binary saved above so the Pi is never left on a dead deploy.
+ok=1
+systemctl is-active --quiet pi-dash.service || ok=0
+if [ "$ok" = 1 ]; then
+    curl -fsS http://127.0.0.1:8080/ | grep -q "<title>pi-dash" || ok=0
+fi
+if [ "$ok" != 1 ]; then
+    echo "pi-dash did not come up — rolling back" >&2
+    if [ -f /mnt/data/pi-dash.prev ]; then
+        sudo install -m 0755 /mnt/data/pi-dash.prev /mnt/data/pi-dash
+        sudo systemctl restart pi-dash.service || true
+        echo "rolled back to the previous binary" >&2
+    else
+        echo "no previous binary to roll back to" >&2
+    fi
+    exit 1
+fi
+sudo rm -f /mnt/data/pi-dash.prev
 if ! aplay -l 2>/dev/null | grep -q Loopback; then
     echo "warning: no Loopback card — AirPlay fan-out will report arecord errors" >&2
 fi

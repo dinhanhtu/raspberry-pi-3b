@@ -1,7 +1,7 @@
 // The measurement page: line the speakers up with the phone's microphone.
 //
-// The markup is the topcoat build's `/calibrate` (`src/app/calibrate.rs`). Its
-// `assets/calibrate.js` is `steps.rs` here: the phone, not the Pi, holds the
+// The markup is the `/calibrate` page the deployed dashboard showed. Its
+// client script is `steps.rs` here: the phone, not the Pi, holds the
 // microphone and the clock, so every measurement is a POST from the client and
 // the page only shows what the steps write into `Bench`.
 //

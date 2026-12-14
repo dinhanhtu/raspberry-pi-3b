@@ -1,10 +1,8 @@
 // The Basic-auth policy for the published hostname.
 //
 // The dashboard is a root control surface, so a tunnel that publishes it must
-// not publish it open. One decision function serves both front-ends: the
-// topcoat gate wraps it as a `Layer`, the Dioxus server wraps it as axum
-// middleware, and the rules below are the only place either can differ from the
-// other.
+// not publish it open. The Dioxus server wraps this one decision function as
+// axum middleware, and the rules below are the only place the policy lives.
 //
 // The password applies to one Host. A request on the LAN or over Tailscale
 // carries its numeric Host and stays as open as before; only the tunnel's
@@ -16,13 +14,12 @@
 /// omits them), so a gate in front of these makes installation fail with a
 /// manifest parse error. None of them carries data: the pages, the fragments
 /// and every action stay behind the password.
-pub const UNGATED: [&str; 6] = [
+pub const UNGATED: [&str; 5] = [
     "/manifest.webmanifest",
     "/icon-192.png",
     "/icon-512.png",
     "/icon-maskable.png",
     "/style.css",
-    "/live.js",
 ];
 
 /// Whether this request may proceed. `published` empty means no tunnel is
