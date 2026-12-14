@@ -11,8 +11,10 @@
 
 use dioxus::prelude::*;
 
+use crate::dx::debounce::{SETTLE_MS, use_debounce};
 use crate::dx::draft::Draft;
 use crate::dx::flash::{FlashSlot, settle};
+use crate::dx::icons::Icon;
 use crate::dx::nudge::Nudge;
 use crate::dx::post;
 
@@ -20,7 +22,6 @@ use crate::dx::post;
 #[component]
 pub fn Transport(playing: bool, path: String) -> Element {
     let transport = if playing { "pause" } else { "play" };
-    let icon = if playing { "⏸" } else { "▶" };
     // The reader a screen reader announces says what the press does, in the
     // same voice as the three beside it.
     let named = if playing { "Pause" } else { "Play" };
@@ -30,16 +31,16 @@ pub fn Transport(playing: bool, path: String) -> Element {
             action: "/act/player/command",
             class: "transport",
             onsubmit: move |evt: FormEvent| evt.prevent_default(),
-            Command { command: "previous", label: "⏮", aria: "Previous", path: path.clone() }
+            Command { command: "previous", icon: "previous", aria: "Previous", path: path.clone() }
             Command {
                 command: transport,
-                label: icon,
+                icon: transport,
                 aria: named,
                 class: "primary play",
                 path: path.clone(),
             }
-            Command { command: "stop", label: "⏹", aria: "Stop", path: path.clone() }
-            Command { command: "next", label: "⏭", aria: "Next", path: path.clone() }
+            Command { command: "stop", icon: "stop", aria: "Stop", path: path.clone() }
+            Command { command: "next", icon: "next", aria: "Next", path: path.clone() }
             input { r#type: "hidden", name: "next", value: "{path}" }
         }
     }
@@ -50,7 +51,7 @@ pub fn Transport(playing: bool, path: String) -> Element {
 #[component]
 fn Command(
     command: String,
-    label: String,
+    icon: String,
     aria: String,
     #[props(default)] class: String,
     path: String,
@@ -77,7 +78,7 @@ fn Command(
                     settle(outcome, nudge, slot);
                 });
             },
-            "{label}"
+            Icon { name: icon }
         }
     }
 }
@@ -88,29 +89,13 @@ fn Command(
 pub fn Volume(volume: i64, level: Signal<Draft<i64>>, path: String) -> Element {
     let slot = use_context::<FlashSlot>();
     let nudge = use_context::<Nudge>();
+    let debounce = use_debounce();
     let shown = *level.cloned().show();
     // A player that has no volume to report (-1) shows the slider at zero; the
     // draft takes over as soon as the reader moves it.
     let value = if volume >= 0 { shown } else { 0 };
-    let send_path = path.clone();
-    let send = move || {
-        let path = send_path.clone();
-        spawn(async move {
-            let outcome = post::act(
-                "/act/player/volume",
-                &[("level", shown.to_string()), ("next", path)],
-            )
-            .await;
-            level.with_mut(|draft| {
-                if outcome.good() {
-                    draft.submitted(shown)
-                } else {
-                    draft.rejected()
-                }
-            });
-            settle(outcome, nudge, slot);
-        });
-    };
+    let submit_path = path.clone();
+    let input_path = path.clone();
     rsx! {
         form {
             method: "post",
@@ -118,7 +103,7 @@ pub fn Volume(volume: i64, level: Signal<Draft<i64>>, path: String) -> Element {
             class: "row",
             onsubmit: move |evt: FormEvent| {
                 evt.prevent_default();
-                send();
+                send_level(level, submit_path.clone(), nudge, slot);
             },
             label { r#for: "mpd-level", "MPD volume" }
             input {
@@ -130,13 +115,36 @@ pub fn Volume(volume: i64, level: Signal<Draft<i64>>, path: String) -> Element {
                 // The reader's value while unsent: the same number under the
                 // finger as the one the badge shows, once it is sent.
                 value: "{value}",
+                // The level goes out once the slider rests: no button to press.
                 oninput: move |evt| {
                     let value = evt.value().parse().unwrap_or(0);
                     level.with_mut(|draft| draft.edited(value));
+                    let path = input_path.clone();
+                    debounce.after(SETTLE_MS, move || send_level(level, path, nudge, slot));
                 },
             }
-            button { class: "tiny", "Set" }
             input { r#type: "hidden", name: "next", value: "{path}" }
         }
     }
+}
+
+/// Send what the slider shows now and keep it there until the Pi answers; a
+/// refusal gives the slider back to the value the player holds.
+fn send_level(mut level: Signal<Draft<i64>>, path: String, nudge: Nudge, slot: FlashSlot) {
+    let value = *level.peek().show();
+    spawn(async move {
+        let outcome = post::act(
+            "/act/player/volume",
+            &[("level", value.to_string()), ("next", path)],
+        )
+        .await;
+        level.with_mut(|draft| {
+            if outcome.good() {
+                draft.submitted(value)
+            } else {
+                draft.rejected()
+            }
+        });
+        settle(outcome, nudge, slot);
+    });
 }

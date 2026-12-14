@@ -10,17 +10,18 @@ use dioxus::prelude::*;
 use super::api;
 use super::assets;
 use super::flash::{Banner, FlashSlot};
+use super::icons::Icon;
 use super::nudge::Nudge;
 use super::routes::Route;
 use crate::format;
 
 const NAV: [(&str, &str, &str); 6] = [
-    ("/", "Player", "▶"),
-    ("/library", "Library", "♫"),
-    ("/browse", "Browse", "📁"),
-    ("/bluetooth", "Bluetooth", "🔗"),
-    ("/wifi", "WiFi", "📶"),
-    ("/system", "System", "⚙"),
+    ("/", "Player", "player"),
+    ("/library", "Library", "library"),
+    ("/browse", "Browse", "browse"),
+    ("/bluetooth", "Bluetooth", "bluetooth"),
+    ("/wifi", "WiFi", "wifi"),
+    ("/system", "System", "system"),
 ];
 
 /// Whether a section's link is the page being shown. A section keeps its link
@@ -78,7 +79,7 @@ pub fn Shell() -> Element {
                     a {
                         href: "{href}",
                         "aria-current": if is_current(&path, href) { "page" } else { "false" },
-                        span { class: "icon", "{icon}" }
+                        span { class: "icon", Icon { name: icon } }
                         span { "{label}" }
                     }
                 }
@@ -92,7 +93,7 @@ pub fn Shell() -> Element {
                     a {
                         href: "{href}",
                         "aria-current": if is_current(&path, href) { "page" } else { "false" },
-                        span { class: "icon", "{icon}" }
+                        span { class: "icon", Icon { name: icon } }
                         span { "{label}" }
                     }
                 }

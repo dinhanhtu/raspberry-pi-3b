@@ -63,15 +63,23 @@ mod served {
 <head>
 <meta charset="utf-8" />
 <title>pi-dash</title>
+<script>{theme}</script>
 </head>
 <body>
 <div id="main"></div>
 {script}
 </body>
 </html>"#,
-            script = crate::dx::bundle::script()
+            script = crate::dx::bundle::script(),
+            theme = THEME_SYNC
         )
     }
+
+    /// Follow the em-pi app's theme choice. Inside its frame this page shares
+    /// the app's origin, so the key it stores (`auto`, `light` or `dark`) is
+    /// readable here; opened on the Pi's own address the key is absent and the
+    /// system theme stands. It runs in the head so the first paint is right.
+    const THEME_SYNC: &str = r#"(function(){var k="em-pi-theme",r=document.documentElement;function s(){try{var v=localStorage.getItem(k);if(v==="light"||v==="dark")r.dataset.theme=v;else delete r.dataset.theme}catch(e){}}s();addEventListener("storage",function(e){if(e.key===k)s()})})();"#;
 }
 
 #[cfg(all(test, feature = "server"))]

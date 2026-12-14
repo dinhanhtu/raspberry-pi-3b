@@ -25,9 +25,11 @@ use std::collections::BTreeMap;
 use dioxus::prelude::*;
 
 use crate::dx::api;
+use crate::dx::debounce::{SETTLE_MS, use_debounce};
 use crate::dx::draft::Draft;
 use crate::dx::flash::{FlashSlot, settle};
 use crate::dx::nudge::Nudge;
+use crate::dx::panel::dial::DelayDial;
 use crate::dx::poll;
 use crate::dx::post;
 use crate::dx::read::audio::{Airplay, Sink};
@@ -257,8 +259,13 @@ fn Card(
                         max: 100,
                         name: "level",
                         on_input: move |value: i64| level.with_mut(|draft| draft.edited(value)),
+                        on_settle: {
+                            let path = path.clone();
+                            move |_: i64| {
+                                send_number("/act/audio/volume", "level", level, path.clone(), nudge, slot)
+                            }
+                        },
                     }
-                    button { class: "tiny", "Set" }
                     input { r#type: "hidden", name: "next", value: "{path}" }
                 }
                 form { method: "post", action: "/act/audio/mute", class: "row",
@@ -298,20 +305,29 @@ fn Card(
                     max: 100,
                     name: "level",
                     on_input: move |value: i64| stage_level.with_mut(|draft| draft.edited(value)),
+                    on_settle: {
+                        let path = path.clone();
+                        move |_: i64| {
+                            send_number("/act/audio/level", "level", stage_level, path.clone(), nudge, slot)
+                        }
+                    },
                 }
                 span { class: "muted small", "%" }
-                button { class: "tiny", "Set level" }
                 input { r#type: "hidden", name: "next", value: "{path}" }
             }
             form { method: "post", action: "/act/audio/delay", class: "row", onsubmit: send_stage_delay,
-                Pair {
+                DelayDial {
                     value: stage_delay_value,
                     max: max_delay_ms,
                     name: "delay_ms",
                     on_input: move |value: i64| stage_delay.with_mut(|draft| draft.edited(value)),
+                    on_settle: {
+                        let path = path.clone();
+                        move |_: i64| {
+                            send_number("/act/audio/delay", "delay_ms", stage_delay, path.clone(), nudge, slot)
+                        }
+                    },
                 }
-                span { class: "muted small", "ms" }
-                button { class: "tiny", "Set delay" }
                 input { r#type: "hidden", name: "next", value: "{path}" }
             }
             if !stage_error.is_empty() {
@@ -497,9 +513,13 @@ fn SinkRow(
                     evt.prevent_default();
                     on_delay.call(delay);
                 },
-                Pair { value: delay, max: max_delay_ms, name: "delay_ms", on_input }
-                span { class: "muted small", "ms" }
-                button { class: "tiny", "Set delay" }
+                DelayDial {
+                    value: delay,
+                    max: max_delay_ms,
+                    name: "delay_ms",
+                    on_input,
+                    on_settle: on_delay,
+                }
                 input { r#type: "hidden", name: "label", value: "{label}" }
                 input { r#type: "hidden", name: "next", value: "{path}" }
             }
@@ -508,9 +528,21 @@ fn SinkRow(
 }
 
 /// A number and its slider: one draft, so dragging moves the number and typing
-/// moves the slider, and both show the same value a poll may not take back.
+/// moves the slider, and both show the same value a poll may not take back. The
+/// value goes out once the reader rests, so there is no button to press.
 #[component]
-fn Pair(value: i64, max: u32, name: String, on_input: EventHandler<i64>) -> Element {
+fn Pair(
+    value: i64,
+    max: u32,
+    name: String,
+    on_input: EventHandler<i64>,
+    on_settle: EventHandler<i64>,
+) -> Element {
+    let debounce = use_debounce();
+    let on_input = move |value: i64| {
+        on_input.call(value);
+        debounce.after(SETTLE_MS, move || on_settle.call(value));
+    };
     rsx! {
         input {
             r#type: "range",
@@ -518,7 +550,7 @@ fn Pair(value: i64, max: u32, name: String, on_input: EventHandler<i64>) -> Elem
             max: "{max}",
             value: "{value}",
             oninput: move |evt: FormEvent| {
-                on_input.call(evt.value().parse().unwrap_or(0));
+                on_input(evt.value().parse().unwrap_or(0));
             },
         }
         input {
@@ -530,7 +562,7 @@ fn Pair(value: i64, max: u32, name: String, on_input: EventHandler<i64>) -> Elem
             step: "1",
             value: "{value}",
             oninput: move |evt: FormEvent| {
-                on_input.call(evt.value().parse().unwrap_or(0));
+                on_input(evt.value().parse().unwrap_or(0));
             },
         }
     }

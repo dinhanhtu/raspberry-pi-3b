@@ -1,38 +1,120 @@
-/* pi-dash: one stylesheet, no build step. Tokens follow the OS scheme;
-   the layout is a single column on a phone with a bottom tab bar and a
-   sidebar rail from 860px up. */
+/* pi-dash: one stylesheet, no build step. The look is em-pi's own — the same
+   tokens, glass surfaces, pill controls and mint accent — so the panel reads
+   as part of the app that frames it. Tokens follow the OS scheme, and em-pi's
+   theme button (its choice is shared through localStorage, see the script in
+   the document head) can force light or dark. The layout is a single column
+   on a phone with a bottom tab bar and a sidebar rail from 860px up. */
 
-:root {
-    color-scheme: light dark;
-    --bg: light-dark(#eef1f6, #0b0e13);
-    --surface: light-dark(#ffffff, #151a21);
-    --surface-2: light-dark(#f2f5f9, #1b222b);
-    --border: light-dark(#dce2ec, #262e39);
-    --text: light-dark(#101720, #e8edf4);
-    --muted: light-dark(#5a6675, #97a3b3);
-    --accent: #3d84f7;
-    --good: #2fb56a;
-    --warn: #d99a17;
-    --bad: #e5484d;
-    --radius: 16px;
-    --gap: 14px;
-    --safe-bottom: env(safe-area-inset-bottom, 0px);
-    --shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 8px 24px -16px rgb(0 0 0 / 0.35);
+/* em-pi serves this face at /fonts. Behind its /pi proxy the page and the font
+   share an origin, so the frame costs no font bytes; opened at the Pi's own
+   address the request misses and the system font below answers. */
+@font-face {
+    font-family: "Mona Sans";
+    src: url("/fonts/mona-sans-latin.woff2") format("woff2");
+    font-weight: 200 900;
+    font-display: swap;
 }
 
-* { box-sizing: border-box; }
+:root {
+    color-scheme: dark light;
+    --in-oklab: ;
+    --bg: light-dark(#eaf0f2, #090d12);
+    --surface: light-dark(rgba(255, 255, 255, 0.58), rgba(20, 27, 36, 0.56));
+    --surface-bar: light-dark(rgba(247, 250, 252, 0.72), rgba(13, 18, 25, 0.70));
+    --surface-2: light-dark(rgba(15, 23, 42, 0.065), rgba(255, 255, 255, 0.08));
+    --surface-hover: light-dark(rgba(15, 23, 42, 0.11), rgba(255, 255, 255, 0.13));
+    --input-bg: light-dark(rgba(255, 255, 255, 0.68), rgba(9, 13, 18, 0.55));
+    --border: light-dark(rgba(15, 23, 42, 0.12), rgba(255, 255, 255, 0.14));
+    --border-strong: light-dark(rgba(15, 23, 42, 0.22), rgba(255, 255, 255, 0.24));
+    --text: light-dark(#12171e, #edf1f5);
+    --muted: light-dark(#4b5563, #9da8b6);
+    --accent: #99ff82;
+    --accent-2: #5eead4;
+    --accent-fg: #0d1a0a;
+    --accent-text: light-dark(#186b0b, #99ff82);
+    --accent-grad: linear-gradient(135deg var(--in-oklab), var(--accent), var(--accent-2));
+    --glow: 0 2px 14px color-mix(in oklab, var(--accent) 28%, transparent);
+    --good: light-dark(#1a7f4b, #4cc38a);
+    --warn: light-dark(#9a6700, #f5a524);
+    --bad: light-dark(#cf222e, #ff6b6b);
+    --radius: 20px;
+    --gap: 12px;
+    --nav-h: 60px;
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --glass-blur: blur(16px) saturate(1.35);
+    --bar-blur: blur(20px) saturate(1.5);
+    --glass-highlight: inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.09));
+    --shadow: 0 10px 28px -8px rgba(0, 0, 0, 0.48), 0 2px 6px rgba(0, 0, 0, 0.28);
+    --font-sans: "Mona Sans", -apple-system, system-ui, "Segoe UI", sans-serif;
+    --backdrop:
+        radial-gradient(78% 58% at 10% 8% var(--in-oklab), rgba(110, 231, 135, 0.22), transparent 62%),
+        radial-gradient(66% 52% at 90% 14% var(--in-oklab), rgba(56, 189, 248, 0.20), transparent 58%),
+        radial-gradient(58% 48% at 64% 48% var(--in-oklab), rgba(45, 212, 191, 0.11), transparent 60%),
+        radial-gradient(80% 60% at 22% 92% var(--in-oklab), rgba(129, 140, 248, 0.22), transparent 64%),
+        radial-gradient(62% 52% at 86% 86% var(--in-oklab), rgba(52, 211, 153, 0.14), transparent 60%),
+        linear-gradient(155deg var(--in-oklab), #090e14 0%, #0f1722 46%, #0c121b 100%);
+}
+
+@supports (background: linear-gradient(in oklab, white, black)) {
+    :root { --in-oklab: in oklab; }
+}
+
+:root[data-theme="dark"] { color-scheme: dark; }
+
+/* Light: the OS asks for it and em-pi has not forced dark, or em-pi forced it. */
+@media (prefers-color-scheme: light) {
+    :root:not([data-theme="dark"]) {
+        --shadow: 0 10px 28px -8px rgba(15, 23, 42, 0.10), 0 2px 6px rgba(15, 23, 42, 0.05);
+        --backdrop:
+            radial-gradient(76% 56% at 10% 8% var(--in-oklab), rgba(110, 231, 183, 0.34), transparent 60%),
+            radial-gradient(66% 54% at 90% 12% var(--in-oklab), rgba(125, 211, 252, 0.36), transparent 58%),
+            radial-gradient(58% 48% at 68% 46% var(--in-oklab), rgba(94, 234, 212, 0.20), transparent 60%),
+            radial-gradient(76% 56% at 20% 90% var(--in-oklab), rgba(165, 180, 252, 0.30), transparent 62%),
+            radial-gradient(60% 50% at 88% 88% var(--in-oklab), rgba(153, 255, 130, 0.22), transparent 58%),
+            linear-gradient(155deg var(--in-oklab), #ebf4f1 0%, #e7eef6 48%, #eeeef7 100%);
+    }
+}
+
+:root[data-theme="light"] {
+    color-scheme: light;
+    --shadow: 0 10px 28px -8px rgba(15, 23, 42, 0.10), 0 2px 6px rgba(15, 23, 42, 0.05);
+    --backdrop:
+        radial-gradient(76% 56% at 10% 8% var(--in-oklab), rgba(110, 231, 183, 0.34), transparent 60%),
+        radial-gradient(66% 54% at 90% 12% var(--in-oklab), rgba(125, 211, 252, 0.36), transparent 58%),
+        radial-gradient(58% 48% at 68% 46% var(--in-oklab), rgba(94, 234, 212, 0.20), transparent 60%),
+        radial-gradient(76% 56% at 20% 90% var(--in-oklab), rgba(165, 180, 252, 0.30), transparent 62%),
+        radial-gradient(60% 50% at 88% 88% var(--in-oklab), rgba(153, 255, 130, 0.22), transparent 58%),
+        linear-gradient(155deg var(--in-oklab), #ebf4f1 0%, #e7eef6 48%, #eeeef7 100%);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+    :root {
+        --surface: light-dark(rgba(255, 255, 255, 0.94), rgba(20, 27, 36, 0.94));
+        --surface-bar: light-dark(rgba(247, 250, 252, 0.96), rgba(13, 18, 25, 0.96));
+        --glass-blur: none;
+        --bar-blur: none;
+    }
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 
 body {
     margin: 0;
-    background: var(--bg);
+    min-height: 100dvh;
+    background-color: var(--bg);
+    background-image: var(--backdrop);
+    background-repeat: no-repeat;
+    background-size: cover;
+    background-attachment: fixed;
     color: var(--text);
-    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    font: 16px/1.45 var(--font-sans);
     -webkit-font-smoothing: antialiased;
 }
 
-a { color: var(--accent); text-decoration: none; }
+a { color: var(--accent-text); text-decoration: none; }
 a:hover { text-decoration: underline; }
-.link { color: var(--accent); }
+.link { color: var(--accent-text); }
+button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .shell { min-height: 100dvh; }
 
@@ -42,6 +124,9 @@ a:hover { text-decoration: underline; }
     gap: 2px;
     padding: 18px 12px;
     border-right: 1px solid var(--border);
+    background: var(--surface-bar);
+    backdrop-filter: var(--bar-blur);
+    box-shadow: var(--glass-highlight);
     position: sticky;
     top: 0;
     height: 100dvh;
@@ -57,16 +142,16 @@ a:hover { text-decoration: underline; }
 }
 
 .sidebar .brand small { color: var(--muted); font-weight: 500; font-size: 11px; }
-.sidebar a { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 12px; color: var(--muted); font-weight: 500; }
+.sidebar a { display: flex; gap: 12px; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 999px; color: var(--muted); font-weight: 500; }
 .sidebar a:hover { text-decoration: none; background: var(--surface-2); color: var(--text); }
-.sidebar a[aria-current="page"] { background: var(--surface-2); color: var(--text); }
+.sidebar a[aria-current="page"] { background: var(--surface-2); color: var(--accent-text); font-weight: 600; }
 
 main {
     display: grid;
     gap: var(--gap);
     align-content: start;
     padding: var(--gap);
-    padding-bottom: calc(78px + var(--safe-bottom));
+    padding-bottom: calc(var(--nav-h) + var(--gap) + var(--safe-bottom));
     max-width: 1180px;
     margin: 0 auto;
     width: 100%;
@@ -78,17 +163,21 @@ main {
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: 1fr;
-    background: color-mix(in srgb, var(--surface) 88%, transparent);
-    backdrop-filter: blur(14px);
+    background: var(--surface-bar);
+    backdrop-filter: var(--bar-blur);
     border-top: 1px solid var(--border);
+    box-shadow: var(--glass-highlight);
     padding-bottom: var(--safe-bottom);
     z-index: 20;
 }
 
-.tabbar a { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 9px 2px 7px; font-size: 11px; color: var(--muted); }
+.tabbar a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: var(--nav-h); font-size: 12px; color: var(--muted); transition: color 150ms ease; }
 .tabbar a:hover { text-decoration: none; }
-.tabbar a[aria-current="page"] { color: var(--accent); }
-.tabbar .icon, .sidebar .icon { font-size: 17px; line-height: 1; }
+.tabbar a[aria-current="page"] { color: var(--accent-text); font-weight: 600; }
+.tabbar a[aria-current="page"] svg { filter: drop-shadow(0 0 8px color-mix(in oklab, var(--accent) 45%, transparent)); }
+.icon { display: inline-grid; place-items: center; }
+.icon svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.sidebar .icon svg { width: 22px; height: 22px; }
 
 @media (min-width: 860px) {
     .shell { display: grid; grid-template-columns: 232px minmax(0, 1fr); }
@@ -102,8 +191,9 @@ main {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    padding: 16px;
-    box-shadow: var(--shadow);
+    padding: 14px 16px;
+    backdrop-filter: var(--glass-blur);
+    box-shadow: var(--glass-highlight), var(--shadow);
     min-width: 0;
 }
 
@@ -131,7 +221,11 @@ main {
 .stack { display: grid; gap: 10px; }
 
 .transport { display: flex; justify-content: center; align-items: center; gap: 10px; margin: 14px 0 10px; }
-.transport .play { width: 58px; height: 58px; border-radius: 50%; font-size: 20px; display: grid; place-items: center; }
+.transport button { min-width: 52px; display: grid; place-items: center; padding: 0; }
+.transport svg { width: 22px; height: 22px; fill: currentColor; stroke: none; }
+.transport .play { width: 64px; height: 64px; border-radius: 50%; }
+.transport .play svg { width: 28px; height: 28px; }
+svg.solid { fill: currentColor; stroke: none; }
 
 button, .btn {
     font: inherit;
@@ -140,22 +234,34 @@ button, .btn {
     background: var(--surface-2);
     border: 1px solid var(--border);
     border-radius: 999px;
-    padding: 9px 16px;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 16px;
     cursor: pointer;
     line-height: 1.2;
+    backdrop-filter: blur(8px);
+    transition: background-color 150ms ease, border-color 150ms ease, transform 120ms ease, box-shadow 150ms ease;
 }
 
-button:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
-button.primary { background: var(--accent); border-color: transparent; color: #fff; }
+button:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--border-strong); }
+button:active:not(:disabled) { transform: scale(0.98); }
+button.primary {
+    background: var(--accent-grad);
+    border-color: color-mix(in oklab, var(--accent) 75%, white 25%);
+    color: var(--accent-fg);
+    font-weight: 600;
+    box-shadow: var(--glow);
+}
+button.primary:hover:not(:disabled) { background: var(--accent-grad); border-color: color-mix(in oklab, var(--accent) 75%, white 25%); filter: brightness(1.05); }
 button.ghost { background: transparent; }
-button.tiny { padding: 5px 11px; font-size: 12px; }
+button.tiny { min-height: 36px; padding: 0 14px; font-size: 13px; }
 button[disabled] { opacity: 0.5; cursor: not-allowed; }
 button.danger { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 35%, var(--border)); }
 button.danger:hover { border-color: var(--bad); }
 .check { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; }
 
 .bar { height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
-.bar > i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+.bar > i { display: block; height: 100%; border-radius: inherit; background: var(--accent-grad); }
 .bar.warn > i { background: var(--warn); }
 .bar.bad > i { background: var(--bad); }
 .bar.good > i { background: var(--good); }
@@ -167,7 +273,7 @@ button.danger:hover { border-color: var(--bad); }
 .queue button:hover { background: var(--surface-2); }
 .queue .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .queue .time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.queue li.cur button { background: color-mix(in srgb, var(--accent) 14%, transparent); font-weight: 600; }
+.queue li.cur button { background: color-mix(in oklab, var(--accent) 14%, transparent); color: var(--accent-text); font-weight: 600; }
 
 .grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); }
 .stat { background: var(--surface-2); border-radius: 12px; padding: 10px 12px; min-width: 0; }
@@ -191,16 +297,87 @@ button.danger:hover { border-color: var(--bad); }
 input[type="text"], input[type="password"], input[type="number"], select {
     font: inherit;
     color: var(--text);
-    background: var(--surface-2);
+    background: var(--input-bg);
     border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 9px 12px;
+    border-radius: 999px;
+    min-height: 44px;
+    padding: 0 16px;
     width: 100%;
     min-width: 0;
+    backdrop-filter: blur(8px);
 }
 
-input[type="range"] { width: 100%; accent-color: var(--accent); }
+/* A slider is a pill track with the mint fill to the thumb. In a row it shares
+   the line with its Set/Seek button instead of wrapping above it. */
+input[type="range"] {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 100%;
+    height: 28px;
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    accent-color: var(--accent);
+    cursor: pointer;
+}
+.row > input[type="range"] { flex: 1 1 8rem; width: auto; }
+input[type="range"]::-webkit-slider-runnable-track { height: 8px; border-radius: 999px; background: var(--surface-hover); }
+input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 24px;
+    height: 24px;
+    margin-top: -8px;
+    border-radius: 50%;
+    border: 0;
+    background: var(--accent-grad);
+    box-shadow: 0 0 0 4px color-mix(in oklab, var(--accent) 22%, transparent), var(--glow);
+}
+input[type="range"]::-moz-range-track { height: 8px; border-radius: 999px; background: var(--surface-hover); }
+input[type="range"]::-moz-range-progress { height: 8px; border-radius: 999px; background: var(--accent-grad); }
+input[type="range"]::-moz-range-thumb { width: 24px; height: 24px; border: 0; border-radius: 50%; background: var(--accent-grad); box-shadow: 0 0 0 4px color-mix(in oklab, var(--accent) 22%, transparent), var(--glow); }
+/* Browsers with the customizable slider also paint the filled part. */
+@supports (appearance: base) {
+    input[type="range"] { appearance: base; }
+    input[type="range"]::slider-track { height: 8px; border-radius: 999px; background: var(--surface-hover); }
+    input[type="range"]::slider-fill { height: 8px; border-radius: 999px; background: var(--accent-grad); }
+    input[type="range"]::slider-thumb {
+        width: 24px;
+        height: 24px;
+        margin: 0;
+        border: 0;
+        border-radius: 50%;
+        background: var(--accent-grad);
+        box-shadow: 0 0 0 4px color-mix(in oklab, var(--accent) 22%, transparent), var(--glow);
+    }
+}
 input[type="number"].num { width: 5.5em; flex: 0 0 auto; text-align: right; }
+
+/* The delay dial: a 270-degree arc, a readout inside it, fine steps beneath. */
+.dial-wrap { display: grid; justify-items: center; gap: 8px; flex: 1 1 100%; min-width: 0; }
+form:has(> .dial-wrap) { flex: 1 1 100%; justify-content: center; }
+.dial {
+    position: relative;
+    width: 128px;
+    height: 128px;
+    border-radius: 50%;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.dial:active { cursor: grabbing; }
+.dial svg { width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.dial-track, .dial-fill { fill: none; stroke-width: 9; stroke-linecap: round; }
+.dial-track { stroke: var(--surface-hover); }
+.dial-fill { stroke: var(--accent); filter: drop-shadow(0 0 6px color-mix(in oklab, var(--accent) 50%, transparent)); }
+.dial-thumb { fill: var(--accent-fg); stroke: var(--accent); stroke-width: 3; }
+.dial-value { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; pointer-events: none; line-height: 1.1; }
+.dial-value b { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dial-value small { color: var(--muted); font-size: 12px; }
+.dial-sheet { position: fixed; inset: 0; z-index: 50; cursor: grabbing; touch-action: none; }
+.dial-steps { display: flex; gap: 6px; align-items: center; justify-content: center; }
+.dial-steps button { min-width: 48px; padding: 0 10px; font-variant-numeric: tabular-nums; }
+.dial-steps .num { width: 5.2em; padding: 0 10px; }
 input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--accent); }
 label { color: var(--muted); font-size: 13px; display: inline-flex; align-items: center; gap: 7px; }
 

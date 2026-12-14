@@ -17,6 +17,7 @@ use std::collections::BTreeMap;
 use dioxus::prelude::*;
 
 use crate::dx::api;
+use crate::dx::debounce::{SETTLE_MS, use_debounce};
 use crate::dx::draft::Draft;
 use crate::dx::flash::{FlashSlot, settle};
 use crate::dx::nudge::Nudge;
@@ -253,6 +254,7 @@ fn VolumeRow(
     on_input: EventHandler<i64>,
     on_submit: EventHandler<i64>,
 ) -> Element {
+    let debounce = use_debounce();
     rsx! {
         form {
             method: "post",
@@ -273,11 +275,13 @@ fn VolumeRow(
                 step: "5",
                 value: "{level}",
                 "aria-label": "Speaker level",
+                // The level goes out once the slider rests: no button to press.
                 oninput: move |evt: FormEvent| {
-                    on_input.call(evt.value().parse().unwrap_or(100));
+                    let value = evt.value().parse().unwrap_or(100);
+                    on_input.call(value);
+                    debounce.after(SETTLE_MS, move || on_submit.call(value));
                 },
             }
-            button { r#type: "submit", class: "tiny", "Set" }
         }
     }
 }

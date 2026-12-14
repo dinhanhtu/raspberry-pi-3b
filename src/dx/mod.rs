@@ -15,8 +15,10 @@ use dioxus::prelude::*;
 // that keep a polled control from fighting the reader.
 pub mod api;
 pub mod assets;
+pub mod debounce;
 pub mod draft;
 pub mod flash;
+pub mod icons;
 pub mod nudge;
 pub mod panel;
 pub mod poll;
