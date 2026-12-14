@@ -10,6 +10,7 @@ use axum::extract::Form;
 use axum::response::Response;
 
 use super::forms;
+use super::measurement::Take;
 use super::reply;
 use super::rules::calibrate as rules;
 use crate::config::Config;
@@ -120,29 +121,30 @@ pub async fn chirps_stop() -> Response {
     }
 }
 
-/// Correlate the recording against the chirp and keep the gap.
-pub async fn measure(axum::Json(form): axum::Json<forms::MeasureForm>) -> Response {
-    let label = form.label;
-    let rate = form.rate;
-    let samples = form.samples;
-    match reply::blocking(move || calib::pairs(&samples, rate)).await {
-        Ok(pairs) => {
-            let mut deltas: Vec<f32> = pairs.iter().map(|pair| pair[1] - pair[0]).collect();
-            deltas.sort_by(f32::total_cmp);
-            // The median of every chirp in the take: one missed copy or one
-            // reflection cannot drag the delay with it.
-            let delta = deltas[deltas.len() / 2];
-            calib::record(&label, delta);
-            reply::json(Reply {
-                ok: true,
-                arrivals_ms: Some(pairs[0]),
-                delta_ms: Some(delta),
-                chirps: Some(pairs.len() as u32),
-                ..Reply::default()
-            })
-        }
-        Err(err) => reply::json(Reply::failure(err)),
+/// Keep the gap the phone found. The phone correlated the recording itself, so
+/// this takes the pairs it found, not the samples, and checks its median.
+pub async fn measure(axum::Json(take): axum::Json<Take>) -> Response {
+    let delta = match take.median() {
+        Ok(delta) => delta,
+        Err(err) => return reply::json(Reply::failure(err)),
+    };
+    // `record` ignores a speaker the run does not own, which would answer ok
+    // for a delay that was thrown away.
+    let owned = calib::state().is_some_and(|run| run.knobs.iter().any(|k| k.label == take.label));
+    if !owned {
+        return reply::json(Reply::failure(format!(
+            "no speaker named {:?} in this run",
+            take.label
+        )));
     }
+    calib::record(&take.label, delta);
+    reply::json(Reply {
+        ok: true,
+        arrivals_ms: Some(take.pairs[0]),
+        delta_ms: Some(delta),
+        chirps: Some(take.pairs.len() as u32),
+        ..Reply::default()
+    })
 }
 
 /// Write the delays the run found, put every speaker's on/off back, restart the

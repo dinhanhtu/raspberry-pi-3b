@@ -156,15 +156,3 @@ pub struct LabelForm {
     #[serde(default)]
     pub label: Option<String>,
 }
-
-/// A phone's recording, posted as JSON: the samples are a whole array, which no
-/// form field carries.
-#[derive(Debug, Deserialize)]
-pub struct MeasureForm {
-    /// The speaker whose on/off is soloed while this recording was made.
-    pub label: String,
-    /// The recording's rate: one of `calib::RATES`.
-    pub rate: u32,
-    /// Mono samples, whole i16 values.
-    pub samples: Vec<i16>,
-}

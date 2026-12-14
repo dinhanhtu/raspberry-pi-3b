@@ -18,6 +18,7 @@ pub mod bluetooth;
 pub mod calibrate;
 pub mod forms;
 pub mod library;
+pub mod measurement;
 pub mod player;
 pub mod reply;
 pub mod rules;

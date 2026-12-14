@@ -1053,26 +1053,37 @@ async fn every_route_the_fixture_recorded_is_a_post_that_answers_in_front_of_the
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_measure_route_answers_data_and_a_take_it_cannot_use_is_a_message() {
-    let answer = post(
-        "/act/calibrate/measure",
-        r#"{"label":"Loopback","rate":48000,"samples":[]}"#,
-        JSON,
-    )
-    .await;
-    assert_eq!(answer.status, StatusCode::OK);
-    assert!(answer.content_type.contains("application/json"));
-    assert!(!answer.is_a_page());
-    let reply: serde_json::Value = serde_json::from_str(&answer.body).expect("json");
-    assert_eq!(
-        reply["ok"].as_bool(),
-        Some(false),
-        "a take with no pairs was accepted"
-    );
-    assert!(
-        reply["err"].as_str().is_some_and(|text| !text.is_empty()),
-        "a refusal carries no reason: {}",
-        answer.body
-    );
+    // An empty take, a median that is not the pairs', and a good take for a run
+    // nobody started: each is data the page draws, never a status or a page.
+    let takes = [
+        (
+            r#"{"label":"Loopback","rate":48000,"pairs":[],"delta_ms":0}"#,
+            "no chirp pair",
+        ),
+        (
+            r#"{"label":"Loopback","rate":4000,"pairs":[[120,640],[1250,1770]],"delta_ms":1000}"#,
+            "520.0 ms",
+        ),
+        (
+            r#"{"label":"Loopback","rate":4000,"pairs":[[120,640],[1250,1770]],"delta_ms":520}"#,
+            "no speaker named",
+        ),
+    ];
+    for (body, reason) in takes {
+        let answer = post("/act/calibrate/measure", body, JSON).await;
+        assert_eq!(answer.status, StatusCode::OK, "{body}");
+        assert!(answer.content_type.contains("application/json"));
+        assert!(!answer.is_a_page());
+        let reply: serde_json::Value = serde_json::from_str(&answer.body).expect("json");
+        assert_eq!(reply["ok"].as_bool(), Some(false), "{body} was accepted");
+        assert!(
+            reply["err"]
+                .as_str()
+                .is_some_and(|text| text.contains(reason)),
+            "{body} was refused for the wrong reason: {}",
+            answer.body
+        );
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
