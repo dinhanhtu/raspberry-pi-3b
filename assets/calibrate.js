@@ -38,6 +38,10 @@
     log.textContent = message;
   }
 
+  // Why `recordOpen` could not open the microphone, so a later "chirps stopped"
+  // can still say it instead of losing it; see `recordOpen`.
+  let micError = null;
+
   function state(label, text) {
     const row = rows.find(function (node) {
       return node.getAttribute("data-cal-label") === label;
@@ -128,9 +132,16 @@
   // A take that runs until the caller stops it: the same microphone as `record`,
   // but the end is the user's second press rather than a known burst length.
   // Answers null when the page has no microphone, so the chirps can still be
-  // played and recorded with a recorder app.
+  // played and recorded with a recorder app. Sets `micError` to the reason so
+  // `stopChirps` can still say it once the loop is stopped - without this, the
+  // message here was overwritten by "chirps stopped" a few seconds later and
+  // the person never learned why it fell back to the file picker.
   async function recordOpen() {
-    if (!navigator.mediaDevices) return null;
+    micError = null;
+    if (!navigator.mediaDevices) {
+      micError = "no microphone API on this page";
+      return null;
+    }
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
@@ -143,11 +154,8 @@
         video: false,
       });
     } catch (error) {
-      say(
-        "the microphone is not available to this page (" +
-          String((error && error.name) || error) +
-          "): record the chirps with a recorder app and pick the file below",
-      );
+      micError = "the microphone is not available to this page (" + String((error && error.name) || error) + ")";
+      say(micError + ": record the chirps with a recorder app and pick the file below");
       return null;
     }
     const mime = pickMime();
@@ -475,7 +483,10 @@
     await post("/act/calibrate/chirps/stop", {});
     if (!current.take) {
       state(current.label, "—");
-      say("chirps stopped. Pick the recording below to measure it.");
+      say(
+        (micError ? micError + " - " : "") + "chirps stopped. Pick the recording below to measure it.",
+      );
+      micError = null;
       return null;
     }
     return { label: current.label, blob: await current.take.stop() };
