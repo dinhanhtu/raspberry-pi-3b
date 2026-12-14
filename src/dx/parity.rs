@@ -331,6 +331,13 @@ const PLAYER_FORMS: [&str; 5] = [
 const PLAYER_FIELDS: [&str; 6] = ["command", "level", "next", "path", "replace", "seconds"];
 const SHELL_LINKS: [&str; 6] = ["/", "/library", "/browse", "/bluetooth", "/wifi", "/system"];
 
+/// The Bluetooth page's own forms, as its fixture records them. The per-speaker
+/// level and the per-device actions are not listed: both are rows the host
+/// decides on (a machine with no bluez has neither), and the render gate below
+/// holds those to the same capture against a read that has one of every row.
+const BLUETOOTH_FORMS: [&str; 2] = ["/act/bluetooth/power", "/act/bluetooth/scan"];
+const BLUETOOTH_FIELDS: [&str; 3] = ["next", "on", "seconds"];
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_player_page_is_the_page_the_fixture_recorded() {
     let value = fixture("root");
@@ -436,6 +443,104 @@ async fn the_player_page_is_the_page_the_fixture_recorded() {
         let answer = get(path).await;
         assert_eq!(answer.status, StatusCode::NOT_FOUND, "GET {path}");
         assert!(!answer.is_a_page(), "GET {path} rendered a page");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_bluetooth_page_is_the_page_the_fixture_recorded() {
+    let value = fixture("bluetooth");
+    let forms: Vec<String> = value["forms"]
+        .as_array()
+        .expect("the forms")
+        .iter()
+        .filter_map(|form| form["action"].as_str().map(str::to_string))
+        .collect();
+    let fields: Vec<String> = value["fields"]
+        .as_array()
+        .expect("the fields")
+        .iter()
+        .filter_map(|field| field["name"].as_str().map(str::to_string))
+        .collect();
+
+    let answer = get("/bluetooth").await;
+    assert_eq!(answer.status, StatusCode::OK);
+    let body = &answer.body;
+    assert!(
+        body.contains("<title>pi-dash</title>"),
+        "/bluetooth is not titled the way the fixture recorded it"
+    );
+
+    // The controls that do not depend on a device: the adapter's power and the
+    // scan. The rest are rows, gated below against a read that has them.
+    for action in BLUETOOTH_FORMS {
+        assert!(
+            forms.iter().any(|recorded| recorded == action),
+            "the port posts {action}, which the fixture never recorded"
+        );
+        assert!(
+            body.contains(&format!(r#"action="{action}""#)),
+            "/bluetooth has no form posting to {action}"
+        );
+    }
+    for field in BLUETOOTH_FIELDS {
+        assert!(
+            fields.iter().any(|recorded| recorded == field),
+            "the port reads {field}, which the fixture never recorded"
+        );
+        assert!(
+            body.contains(&format!(r#"name="{field}""#)),
+            "/bluetooth sends no {field} field"
+        );
+    }
+}
+
+/// The Bluetooth panel, form for form, against the page the capture recorded.
+/// It is rendered with one of every row - a machine with no bluez has no
+/// speaker level and no device to act on - and checked both ways: every field
+/// the capture's page has is in the panel, and the panel posts to nothing the
+/// capture never posted.
+#[test]
+fn the_bluetooth_panel_posts_the_forms_the_capture_recorded() {
+    let value = fixture("bluetooth");
+    let forms = value["forms"].as_array().expect("the forms");
+    let actions: BTreeSet<String> = forms
+        .iter()
+        .filter_map(|form| form["action"].as_str().map(str::to_string))
+        .collect();
+    let fields: BTreeSet<String> = value["fields"]
+        .as_array()
+        .expect("the fields")
+        .iter()
+        .filter_map(|field| field["name"].as_str().map(str::to_string))
+        .collect();
+    assert!(!actions.is_empty(), "the capture's page had no forms");
+
+    let body = crate::dx::panel::bluetooth::rendered_panel();
+
+    for action in &actions {
+        assert!(
+            body.contains(&format!(r#"action="{action}""#)),
+            "the Bluetooth panel posts nothing to {action}"
+        );
+    }
+    for field in &fields {
+        assert!(
+            body.contains(&format!(r#"name="{field}""#)),
+            "the Bluetooth panel sends no {field} field"
+        );
+    }
+    for action in posted(&body) {
+        assert!(
+            actions.contains(&action),
+            "the Bluetooth panel posts to {action}, which the capture never did"
+        );
+    }
+    for heading in strings(&value, "headings") {
+        assert!(
+            headings(&body).iter().any(|found| found == &heading),
+            "the Bluetooth panel heads with {:?}, not '{heading}'",
+            headings(&body)
+        );
     }
 }
 

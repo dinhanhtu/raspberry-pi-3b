@@ -46,10 +46,10 @@ fn Browse() -> Element {
     rsx! { Soon { page: "Browse", path: "/browse" } }
 }
 
-/// `/bluetooth`: the panel is Phase 5 (FE-006).
+/// `/bluetooth`: the adapter, its devices and their actions (FE-006).
 #[component]
 fn Bluetooth() -> Element {
-    rsx! { Soon { page: "Bluetooth", path: "/bluetooth" } }
+    rsx! { super::panel::bluetooth::Bluetooth {} }
 }
 
 /// `/wifi`: the panel is Phase 5 (FE-007).
