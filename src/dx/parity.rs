@@ -308,6 +308,116 @@ async fn every_page_answers_its_own_headings() {
     }
 }
 
+/// The player's forms and fields, as the fixture for `/` records them. The
+/// audio panel's forms are not listed: they belong to a panel that has not
+/// landed, and `HAS` already says which headings this page owes.
+const PLAYER_FORMS: [&str; 5] = [
+    "/act/player/add",
+    "/act/player/command",
+    "/act/player/load",
+    "/act/player/seek",
+    "/act/player/volume",
+];
+const PLAYER_FIELDS: [&str; 6] = ["command", "level", "next", "path", "replace", "seconds"];
+const SHELL_LINKS: [&str; 6] = ["/", "/library", "/browse", "/bluetooth", "/wifi", "/system"];
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_player_page_is_the_page_the_fixture_recorded() {
+    let value = fixture("root");
+    assert_eq!(value["page"], "/", "root.json records a different path");
+
+    let forms: Vec<String> = value["forms"]
+        .as_array()
+        .expect("the forms")
+        .iter()
+        .filter_map(|form| form["action"].as_str().map(str::to_string))
+        .collect();
+    let fields: Vec<String> = value["fields"]
+        .as_array()
+        .expect("the fields")
+        .iter()
+        .filter_map(|field| field["name"].as_str().map(str::to_string))
+        .collect();
+
+    let answer = get("/").await;
+    assert_eq!(answer.status, StatusCode::OK);
+    let body = &answer.body;
+
+    assert!(
+        body.contains("<title>pi-dash</title>"),
+        "/ is not titled the way the fixture recorded it"
+    );
+    assert_eq!(
+        value["manifest"],
+        serde_json::json!(true),
+        "the capture was an installable page"
+    );
+    assert!(
+        body.contains(r#"rel="manifest""#),
+        "/ stopped advertising the manifest"
+    );
+    assert_eq!(
+        value["has_insecure_warning"],
+        serde_json::json!(false),
+        "the capture carried no insecure-origin warning"
+    );
+    assert!(
+        !body.contains("insecure"),
+        "/ warns the reader about its origin, which the capture never did"
+    );
+
+    // Every control posts where the capture says it posts, carrying the field
+    // names it carried - and the list can only name what the capture has.
+    for action in PLAYER_FORMS {
+        assert!(
+            forms.iter().any(|recorded| recorded == action),
+            "the port posts {action}, which the fixture never recorded"
+        );
+        assert!(
+            body.contains(&format!(r#"action="{action}""#)),
+            "/ has no form posting to {action}"
+        );
+    }
+    for field in PLAYER_FIELDS {
+        assert!(
+            fields.iter().any(|recorded| recorded == field),
+            "the port reads {field}, which the fixture never recorded"
+        );
+        assert!(
+            body.contains(&format!(r#"name="{field}""#)),
+            "/ sends no {field} field"
+        );
+    }
+    for id in strings(&value, "ids") {
+        assert!(body.contains(&format!(r#"id="{id}""#)), "/ has no #{id}");
+    }
+    // The shell's own links. The capture's seventh link is the audio panel's
+    // "measure these delays with the phone", which arrives with FE-005.
+    let recorded_links = strings(&value, "nav_links");
+    for href in SHELL_LINKS {
+        assert!(
+            recorded_links.iter().any(|recorded| recorded == href),
+            "the shell links {href}, which the capture did not have"
+        );
+        assert!(
+            body.contains(&format!(r#"href="{href}""#)),
+            "the nav lost {href}"
+        );
+    }
+
+    // The fragments the topcoat pages polled are not pages. The port reads live
+    // data through server functions, and a stale tab asking for a fragment has
+    // to be told it is gone rather than be handed the notice in place of the
+    // panel it expected.
+    let fragments = value["live_fragments"].as_object().expect("the fragments");
+    assert!(!fragments.is_empty(), "the capture polled no fragments");
+    for path in fragments.keys() {
+        let answer = get(path).await;
+        assert_eq!(answer.status, StatusCode::NOT_FOUND, "GET {path}");
+        assert!(!answer.is_a_page(), "GET {path} rendered a page");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn every_route_the_fixture_recorded_is_a_post_that_answers_in_front_of_the_page() {
     let actions = fixture("actions");

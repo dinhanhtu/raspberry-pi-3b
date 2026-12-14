@@ -79,6 +79,15 @@ pub fn NowPlaying() -> Element {
     }
 }
 
+/// The artwork's URL: the file's identity and nothing that moves while it
+/// plays. A poll that changes the volume, the elapsed time or the transport
+/// state builds the same string, so the browser keeps the image it has instead
+/// of asking for it every few seconds - and a change that touched the file
+/// still changes it.
+pub(super) fn cover_src(player: &Player) -> String {
+    format!("/art?v={}", format::track_key(&player.track.file))
+}
+
 /// The card itself. Split from the poll so the markup reads as the page does.
 #[component]
 fn Card(
@@ -113,9 +122,7 @@ fn Card(
     } else {
         "MPD –".to_string()
     };
-    // The same file is the same URL, so a poll that changes only the volume
-    // leaves the image alone instead of re-requesting it.
-    let cover = format!("/art?v={}", format::track_key(&player.track.file));
+    let cover = cover_src(&player);
     // The slider's own value: the reader's while a drag is unsent.
     let seconds = *seek.cloned().show();
     let max = duration.round().max(1.0);
@@ -178,5 +185,47 @@ fn Card(
             Transport { playing, path: path.clone() }
             Volume { volume: player.volume, level, path: path.clone() }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The image is fetched by URL, so the URL is the whole policy: a poll that
+    /// moves the volume, the clock or the transport state must build the string
+    /// it built last time, and a new file must build a different one.
+    #[test]
+    fn the_cover_url_changes_only_with_the_file() {
+        let mut playing = Player {
+            state: "play".into(),
+            volume: 40,
+            elapsed: 12.0,
+            duration: 240.0,
+            ..Player::default()
+        };
+        playing.track.file = "Rock/Track 1.flac".into();
+        playing.track.title = "Track 1".into();
+
+        let later = Player {
+            state: "pause".into(),
+            volume: 5,
+            elapsed: 199.0,
+            duration: 240.0,
+            ..playing.clone()
+        };
+        assert_eq!(
+            cover_src(&playing),
+            cover_src(&later),
+            "a poll that moves the volume re-requested the artwork"
+        );
+
+        let mut next = playing.clone();
+        next.track.file = "Rock/Track 2.flac".into();
+        assert_ne!(
+            cover_src(&playing),
+            cover_src(&next),
+            "the next track kept the previous cover"
+        );
     }
 }
