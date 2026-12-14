@@ -20,7 +20,7 @@ use crate::model::{Snapshot, SystemStatus};
 
 #[component]
 pub fn System() -> Element {
-    let shown = poll::live(2, api::panel_system)?;
+    let shown = poll::live(3, api::panel_system)?;
     rsx! {
         match shown() {
             None => rsx! { section { class: "card full", p { class: "muted", "reading the host…" } } },
@@ -129,5 +129,50 @@ fn Meter(percent: f64, #[props(default)] tone: String) -> Element {
     let width = percent.clamp(0.0, 100.0);
     rsx! {
         div { class: "bar {tone}", i { style: "width:{width:.1}%" } }
+    }
+}
+
+/// The vitals as the page draws them, from a read that has every state the
+/// markup branches on - a warm CPU, a throttle word with every flag set - which
+/// a healthy dev host never reports.
+#[cfg(all(test, feature = "server"))]
+pub(crate) fn rendered_panel() -> String {
+    dioxus::ssr::render_element(rsx! {
+        Vitals { snapshot: one_of_every_state() }
+    })
+}
+
+#[cfg(all(test, feature = "server"))]
+fn one_of_every_state() -> Snapshot {
+    use crate::model::{Disk, Memory, Throttled};
+    Snapshot {
+        status: SystemStatus {
+            hostname: "pi".to_string(),
+            ip: "192.168.0.104".to_string(),
+            uptime: 93_784.0,
+            kernel: "6.12".to_string(),
+            model: "Raspberry Pi 3 Model B".to_string(),
+            cpu_temp: Some(72.5),
+            load: [0.5, 0.25, 0.1],
+            memory: Memory {
+                total: 1000,
+                available: 100,
+                used: 900,
+            },
+            disk: Disk {
+                total: 1000,
+                used: 500,
+                free: 500,
+            },
+            throttled: Some(Throttled {
+                undervoltage_now: true,
+                freq_capped_now: true,
+                throttled_now: true,
+                undervoltage_ever: true,
+                throttled_ever: true,
+            }),
+        },
+        clock: "18:22".to_string(),
+        day: "Sun 13 Dec 2026".to_string(),
     }
 }

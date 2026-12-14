@@ -663,6 +663,89 @@ fn the_wifi_panels_post_the_forms_the_capture_recorded() {
     }
 }
 
+/// `/system`: the capture's page has no form of its own beyond the audio card,
+/// and the vitals fragment it polled has none at all, so the port must not
+/// invent a restart or shutdown control the topcoat build never had.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_system_page_is_the_page_the_fixture_recorded() {
+    let value = fixture("system");
+    let recorded: BTreeSet<String> = value["forms"]
+        .as_array()
+        .expect("the forms")
+        .iter()
+        .filter_map(|form| form["action"].as_str().map(str::to_string))
+        .collect();
+    let fragment = &value["live_fragments"]["/frag/system?next=%2Fsystem"];
+    assert!(
+        fragment["forms"].as_array().is_some_and(Vec::is_empty),
+        "the capture's vitals had a form, and the port has none"
+    );
+
+    let answer = get("/system").await;
+    assert_eq!(answer.status, StatusCode::OK);
+    assert!(
+        answer.body.contains("<title>pi-dash</title>"),
+        "/system is not titled the way the fixture recorded it"
+    );
+    for action in posted(&answer.body) {
+        assert!(
+            recorded.contains(&action),
+            "/system posts to {action}, which the capture never did"
+        );
+    }
+    let found = headings(&answer.body);
+    for heading in strings(&value, "headings") {
+        assert!(
+            found.iter().any(|one| one == &heading),
+            "/system heads with {found:?}, not '{heading}'"
+        );
+    }
+}
+
+/// The vitals card, stat for stat. Rendered against a read with a throttle word
+/// and a warm CPU: the capture's page was a healthy machine, and a branch the
+/// capture never took is one the port could drop without this test knowing.
+#[test]
+fn the_vitals_card_is_the_card_the_capture_recorded() {
+    let value = fixture("system");
+    let fragment = &value["live_fragments"]["/frag/system?next=%2Fsystem"];
+    let body = crate::dx::panel::system::rendered_panel();
+
+    assert!(posted(&body).is_empty(), "the vitals card posts nothing");
+    for heading in strings(fragment, "headings") {
+        assert!(
+            headings(&body).iter().any(|found| found == &heading),
+            "the vitals card heads with {:?}, not '{heading}'",
+            headings(&body)
+        );
+    }
+    for label in ["Temperature", "Load", "Uptime", "Memory", "Disk", "Address"] {
+        assert!(
+            body.contains(&format!(r#"<div class="k">{label}</div>"#)),
+            "the vitals card has no {label} stat"
+        );
+    }
+    for sentence in [
+        "Under-voltage right now",
+        "CPU frequency is capped right now.",
+        "CPU is throttle-capped right now.",
+        "Has brown-out history since boot.",
+        "Has throttled since boot.",
+    ] {
+        assert!(
+            body.contains(sentence),
+            "the throttle banner lost: {sentence}"
+        );
+    }
+    assert!(body.contains("72.5 °C"), "the temperature is not shown");
+    assert_eq!(
+        body.matches(r#"class="bar"#).count(),
+        2,
+        "memory and disk meters"
+    );
+    assert!(body.contains("Raspberry Pi 3 Model B · 6.12 · pi"));
+}
+
 /// Every `action="…"` a piece of markup carries, in the order it appears.
 fn posted(body: &str) -> Vec<String> {
     const LEAD: &str = r#"action=""#;
