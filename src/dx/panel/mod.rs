@@ -7,3 +7,4 @@ pub mod missing;
 pub mod player;
 pub mod queue;
 pub mod system;
+pub mod wifi;

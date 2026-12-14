@@ -338,6 +338,18 @@ const SHELL_LINKS: [&str; 6] = ["/", "/library", "/browse", "/bluetooth", "/wifi
 const BLUETOOTH_FORMS: [&str; 2] = ["/act/bluetooth/power", "/act/bluetooth/scan"];
 const BLUETOOTH_FIELDS: [&str; 3] = ["next", "on", "seconds"];
 
+/// The Wi-Fi page's own controls. Only the scan is listed: the disconnect form
+/// is drawn when the host is connected, and the join form when a scan has
+/// listed a network, so both are gated by the render test below instead.
+const WIFI_FORMS: [&str; 1] = ["/act/wifi/scan"];
+const WIFI_FIELDS: [&str; 2] = ["next", "scan"];
+
+/// The per-network form, which the capture's page never drew: the Pi it was
+/// taken from had scanned nothing yet, so its networks card is the empty state.
+/// The action is held to the panel that draws it, not to the capture.
+const WIFI_ROW_FORMS: [&str; 1] = ["/act/wifi/connect"];
+const WIFI_ROW_FIELDS: [&str; 2] = ["ssid", "password"];
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_player_page_is_the_page_the_fixture_recorded() {
     let value = fixture("root");
@@ -539,6 +551,113 @@ fn the_bluetooth_panel_posts_the_forms_the_capture_recorded() {
         assert!(
             headings(&body).iter().any(|found| found == &heading),
             "the Bluetooth panel heads with {:?}, not '{heading}'",
+            headings(&body)
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_wifi_page_is_the_page_the_fixture_recorded() {
+    let value = fixture("wifi");
+    let forms: Vec<String> = value["forms"]
+        .as_array()
+        .expect("the forms")
+        .iter()
+        .filter_map(|form| form["action"].as_str().map(str::to_string))
+        .collect();
+    let fields: Vec<String> = value["fields"]
+        .as_array()
+        .expect("the fields")
+        .iter()
+        .filter_map(|field| field["name"].as_str().map(str::to_string))
+        .collect();
+
+    let answer = get("/wifi").await;
+    assert_eq!(answer.status, StatusCode::OK);
+    let body = &answer.body;
+    assert!(
+        body.contains("<title>pi-dash</title>"),
+        "/wifi is not titled the way the fixture recorded it"
+    );
+
+    for action in WIFI_FORMS {
+        assert!(
+            forms.iter().any(|recorded| recorded == action),
+            "the port posts {action}, which the fixture never recorded"
+        );
+        assert!(
+            body.contains(&format!(r#"action="{action}""#)),
+            "/wifi has no form posting to {action}"
+        );
+    }
+    for field in WIFI_FIELDS {
+        assert!(
+            fields.iter().any(|recorded| recorded == field),
+            "the port reads {field}, which the fixture never recorded"
+        );
+        assert!(
+            body.contains(&format!(r#"name="{field}""#)),
+            "/wifi sends no {field} field"
+        );
+    }
+}
+
+/// The Wi-Fi panels, form for form, against the page the capture recorded. It
+/// is rendered with one of every row - a connected link and the three states a
+/// network can be in - because the capture's page drew the empty networks card.
+#[test]
+fn the_wifi_panels_post_the_forms_the_capture_recorded() {
+    let value = fixture("wifi");
+    let actions: BTreeSet<String> = value["forms"]
+        .as_array()
+        .expect("the forms")
+        .iter()
+        .filter_map(|form| form["action"].as_str().map(str::to_string))
+        .collect();
+    let fields: BTreeSet<String> = value["fields"]
+        .as_array()
+        .expect("the fields")
+        .iter()
+        .filter_map(|field| field["name"].as_str().map(str::to_string))
+        .collect();
+    assert!(!actions.is_empty(), "the capture's page had no forms");
+
+    let body = crate::dx::panel::wifi::rendered_panel();
+
+    for action in &actions {
+        assert!(
+            body.contains(&format!(r#"action="{action}""#)),
+            "the Wi-Fi panels post nothing to {action}"
+        );
+    }
+    for field in &fields {
+        assert!(
+            body.contains(&format!(r#"name="{field}""#)),
+            "the Wi-Fi panels send no {field} field"
+        );
+    }
+    for action in WIFI_ROW_FORMS {
+        assert!(
+            body.contains(&format!(r#"action="{action}""#)),
+            "the Wi-Fi panels post nothing to {action}"
+        );
+    }
+    for field in WIFI_ROW_FIELDS {
+        assert!(
+            body.contains(&format!(r#"name="{field}""#)),
+            "the Wi-Fi panels send no {field} field"
+        );
+    }
+    for action in posted(&body) {
+        assert!(
+            actions.contains(&action) || WIFI_ROW_FORMS.contains(&action.as_str()),
+            "the Wi-Fi panels post to {action}, which the capture never did"
+        );
+    }
+    for heading in strings(&value, "headings") {
+        assert!(
+            headings(&body).iter().any(|found| found == &heading),
+            "the Wi-Fi panels head with {:?}, not '{heading}'",
             headings(&body)
         );
     }

@@ -52,10 +52,10 @@ fn Bluetooth() -> Element {
     rsx! { super::panel::bluetooth::Bluetooth {} }
 }
 
-/// `/wifi`: the panel is Phase 5 (FE-007).
+/// `/wifi`: the link, its meter and the networks of the last scan (FE-007).
 #[component]
 fn Wifi() -> Element {
-    rsx! { Soon { page: "Wi-Fi", path: "/wifi" } }
+    rsx! { super::panel::wifi::Wifi {} }
 }
 
 /// `/calibrate`: the panel is Phase 6 (FE-011).
