@@ -86,15 +86,25 @@ pub async fn panel_queue() -> Result<Read<QueueRead>, ServerFnError> {
     })
 }
 
-/// The card, the level, the delay stage, every speaker's knobs, and what the
-/// AirPlay router has done with the card since it started.
+/// The card, the level, the delay stage, every speaker's knobs, MPD's outputs,
+/// and what the AirPlay router has done with the card since it started.
 #[server]
 pub async fn panel_audio() -> Result<Read<AudioRead>, ServerFnError> {
+    let cfg = Config::from_env();
+    // A player that will not list its outputs costs the panel that list, not
+    // the card and sliders beside it - so the failure is an empty list, not an
+    // error strip over a panel that has nothing wrong with it.
+    let outputs = tokio::task::spawn_blocking(move || client::outputs(&cfg))
+        .await
+        .ok()
+        .and_then(std::result::Result::ok)
+        .unwrap_or_default();
     Ok(Read::ok(AudioRead::new(
         audio::status().await,
         shape::status(),
         airplay::status(),
         sinks::all(),
+        outputs,
     )))
 }
 

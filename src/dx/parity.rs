@@ -191,8 +191,16 @@ const JSON: &str = "application/json";
 /// disappears from a page fails here, and a page cannot claim a heading the
 /// topcoat build never had.
 const HAS: [(&str, &[&str]); 7] = [
-    ("/", &["Now playing", "Queue", "Queue from the library"]),
-    ("/system", &["System"]),
+    (
+        "/",
+        &[
+            "Now playing",
+            "Queue",
+            "Card output",
+            "Queue from the library",
+        ],
+    ),
+    ("/system", &["System", "Card output"]),
     ("/library", &["Library"]),
     ("/browse", &["Browse"]),
     ("/bluetooth", &["Bluetooth"]),
@@ -309,8 +317,10 @@ async fn every_page_answers_its_own_headings() {
 }
 
 /// The player's forms and fields, as the fixture for `/` records them. The
-/// audio panel's forms are not listed: they belong to a panel that has not
-/// landed, and `HAS` already says which headings this page owes.
+/// audio panel's forms are not listed here: its rows are the host's (a machine
+/// with no Bluetooth speaker has none), so it is gated by
+/// `the_audio_panel_posts_the_forms_the_capture_recorded`, which renders the
+/// panel against a read that has one of every row.
 const PLAYER_FORMS: [&str; 5] = [
     "/act/player/add",
     "/act/player/command",
@@ -391,8 +401,9 @@ async fn the_player_page_is_the_page_the_fixture_recorded() {
     for id in strings(&value, "ids") {
         assert!(body.contains(&format!(r#"id="{id}""#)), "/ has no #{id}");
     }
-    // The shell's own links. The capture's seventh link is the audio panel's
-    // "measure these delays with the phone", which arrives with FE-005.
+    // The shell's own links, then the audio panel's: the capture's seventh link
+    // is the "measure these delays with the phone" anchor, and it is on the page
+    // because that panel is.
     let recorded_links = strings(&value, "nav_links");
     for href in SHELL_LINKS {
         assert!(
@@ -404,6 +415,16 @@ async fn the_player_page_is_the_page_the_fixture_recorded() {
             "the nav lost {href}"
         );
     }
+    assert!(
+        recorded_links
+            .iter()
+            .any(|recorded| recorded == "/calibrate"),
+        "the capture never carried the measure link"
+    );
+    assert!(
+        body.contains(r#"href="/calibrate""#),
+        "/ lost the audio panel's measure link"
+    );
 
     // The fragments the topcoat pages polled are not pages. The port reads live
     // data through server functions, and a stale tab asking for a fragment has
@@ -415,6 +436,68 @@ async fn the_player_page_is_the_page_the_fixture_recorded() {
         let answer = get(path).await;
         assert_eq!(answer.status, StatusCode::NOT_FOUND, "GET {path}");
         assert!(!answer.is_a_page(), "GET {path} rendered a page");
+    }
+}
+
+/// Every `action="…"` a piece of markup carries, in the order it appears.
+fn posted(body: &str) -> Vec<String> {
+    const LEAD: &str = r#"action=""#;
+    body.match_indices(LEAD)
+        .filter_map(|(at, _)| {
+            let rest = &body[at + LEAD.len()..];
+            Some(rest[..rest.find('"')?].to_string())
+        })
+        .collect()
+}
+
+/// The audio panel, form for form, against the fragment the capture polled it
+/// as. It is rendered with one of every row rather than read off `/`: a machine
+/// with no Bluetooth speaker has no sink row to post from, and the capture's
+/// page had two. Both directions are checked - every control the capture has is
+/// on the panel, and the panel posts to nothing the capture never posted.
+#[test]
+fn the_audio_panel_posts_the_forms_the_capture_recorded() {
+    let value = fixture("root");
+    let fragment = &value["live_fragments"]["/frag/audio?next=%2F"];
+    let forms = fragment["forms"].as_array().expect("the panel's forms");
+    let actions: BTreeSet<String> = forms
+        .iter()
+        .filter_map(|form| form["action"].as_str().map(str::to_string))
+        .collect();
+    let fields: BTreeSet<String> = fragment["fields"]
+        .as_array()
+        .expect("the panel's fields")
+        .iter()
+        .filter_map(|field| field["name"].as_str().map(str::to_string))
+        .collect();
+    assert!(!actions.is_empty(), "the capture's panel had no forms");
+
+    let body = crate::dx::panel::audio::rendered_panel();
+
+    for action in &actions {
+        assert!(
+            body.contains(&format!(r#"action="{action}""#)),
+            "the audio panel posts nothing to {action}"
+        );
+    }
+    for field in &fields {
+        assert!(
+            body.contains(&format!(r#"name="{field}""#)),
+            "the audio panel sends no {field} field"
+        );
+    }
+    for action in posted(&body) {
+        assert!(
+            actions.contains(&action),
+            "the audio panel posts to {action}, which the capture never did"
+        );
+    }
+    for heading in strings(fragment, "headings") {
+        assert!(
+            headings(&body).iter().any(|found| found == &heading),
+            "the audio panel heads with {:?}, not '{heading}'",
+            headings(&body)
+        );
     }
 }
 

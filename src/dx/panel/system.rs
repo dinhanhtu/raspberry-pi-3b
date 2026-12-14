@@ -13,6 +13,7 @@
 use dioxus::prelude::*;
 
 use crate::dx::api;
+use crate::dx::panel::audio::Audio;
 use crate::dx::poll;
 use crate::format;
 use crate::model::{Snapshot, SystemStatus};
@@ -33,6 +34,10 @@ pub fn System() -> Element {
                 Vitals { snapshot: read.value }
             },
         }
+        // The reference's `/system` (`src/app/system.rs`) is the vitals and the
+        // audio cards: the card a reader changes lives with the meter that says
+        // whether the machine is coping.
+        Audio {}
     }
 }
 

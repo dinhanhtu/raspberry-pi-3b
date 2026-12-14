@@ -6,6 +6,16 @@
 
 use super::AudioRead;
 
+/// One MPD output: the card's pipe and one per speaker. MPD opens every enabled
+/// output as soon as playback starts, so a speaker that connects later is
+/// already in the mix on the next track - and one that is connected but
+/// unwanted is kept quiet here, not by unplugging it.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Output {
+    pub name: String,
+    pub enabled: bool,
+}
+
 /// One ALSA card the panel can pin as the output.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Card {
@@ -83,12 +93,19 @@ impl AudioRead {
         stage: crate::host::shape::Status,
         airplay: crate::host::airplay::Status,
         sinks: Vec<crate::host::sinks::SinkShape>,
+        outputs: Vec<crate::mpd::client::MpdOutput>,
     ) -> AudioRead {
         AudioRead {
             status: Audio::from(status),
             stage: StageStatus::new(stage),
             airplay: Airplay::from(airplay),
             sinks: sinks.into_iter().map(Sink::from).collect(),
+            outputs: outputs.into_iter().map(Output::from).collect(),
+            // One rule for both sliders, read from the host rather than
+            // restated in the client: the stage and a speaker are clamped by
+            // the same constant, and a client that guessed would offer a
+            // number the action refuses.
+            max_delay_ms: crate::host::shape::MAX_DELAY_MS,
         }
     }
 }
@@ -164,6 +181,15 @@ mod from_host {
                     .collect(),
                 frames: status.frames,
                 error: status.error,
+            }
+        }
+    }
+
+    impl From<crate::mpd::client::MpdOutput> for Output {
+        fn from(output: crate::mpd::client::MpdOutput) -> Output {
+            Output {
+                name: output.name,
+                enabled: output.enabled,
             }
         }
     }

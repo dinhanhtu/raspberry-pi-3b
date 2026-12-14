@@ -18,7 +18,7 @@ pub mod calib;
 pub mod library;
 pub mod wifi;
 
-use crate::dx::read::audio::{Airplay, Audio, Sink, StageStatus};
+use crate::dx::read::audio::{Airplay, Audio, Output, Sink, StageStatus};
 use crate::dx::read::bluetooth::BluetoothStatus;
 use crate::dx::read::calib::Run;
 use crate::dx::read::library::LibraryStatus;
@@ -132,6 +132,12 @@ pub struct AudioRead {
     pub stage: StageStatus,
     pub airplay: Airplay,
     pub sinks: Vec<Sink>,
+    /// MPD's own outputs. Empty when the player will not answer: the card a
+    /// reader came to change is still usable without the list under it.
+    pub outputs: Vec<Output>,
+    /// The longest delay a control may ask for, so the sliders' max is the
+    /// host's rule rather than a number the client made up.
+    pub max_delay_ms: u32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
