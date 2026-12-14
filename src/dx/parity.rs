@@ -738,6 +738,10 @@ fn the_vitals_card_is_the_card_the_capture_recorded() {
         );
     }
     assert!(body.contains("72.5 °C"), "the temperature is not shown");
+    assert!(
+        !body.contains(r#"<div class="h"></div>"#),
+        "a stat with no hint draws an empty hint line"
+    );
     assert_eq!(
         body.matches(r#"class="bar"#).count(),
         2,

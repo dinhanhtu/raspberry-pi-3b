@@ -108,7 +108,10 @@ fn Vitals(snapshot: Snapshot) -> Element {
                     div { key: "{label}", class: "stat",
                         div { class: "k", "{label}" }
                         div { class: "v", "{value}" }
-                        div { class: "h", "{hint}" }
+                        // The reference leaves the hint out when it has none.
+                        if !hint.is_empty() {
+                            div { class: "h", "{hint}" }
+                        }
                     }
                 }
             }
