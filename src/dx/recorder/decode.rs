@@ -30,6 +30,17 @@ pub async fn take(blob: &Blob) -> Result<Take, Fault> {
     let bytes = JsFuture::from(blob.array_buffer())
         .await
         .map_err(unreadable)?;
+    render(bytes).await
+}
+
+/// Decode a recording the page already holds as bytes: the file a user picked,
+/// when the phone has no microphone to offer.
+pub async fn file(data: &[u8]) -> Result<Take, Fault> {
+    render(js_sys::Uint8Array::from(data).buffer().into()).await
+}
+
+/// Decode an `ArrayBuffer` of an audio container.
+async fn render(bytes: JsValue) -> Result<Take, Fault> {
     let decoded: AudioBuffer = {
         let context = Context(AudioContext::new().map_err(unreadable)?);
         let promise = context

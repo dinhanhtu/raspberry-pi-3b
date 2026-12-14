@@ -70,6 +70,14 @@ fn release_tracks(stream: &MediaStream) {
     }
 }
 
+/// Whether this page has a microphone API at all: false on plain http, where the
+/// measurement can only come from a picked recording.
+pub fn has_microphone() -> bool {
+    offered(&js_sys::global(), "navigator")
+        .and_then(|navigator| offered(&navigator, "mediaDevices"))
+        .is_some()
+}
+
 /// Open the microphone and start recording. The recorder's existence is checked
 /// before the prompt, so a browser that cannot record never takes the stream.
 pub async fn open() -> Result<Recording, Fault> {

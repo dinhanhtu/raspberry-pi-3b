@@ -178,7 +178,7 @@ async fn chirps_stop(cx: &Cx) -> Result<Json<Reply>> {
 pub struct MeasureForm {
     /// The speaker whose on/off is soloed while this recording was made.
     pub label: String,
-    /// The recording's rate: one of `calib::RATES`.
+    /// The recording's rate: one of `chirp::RATES`.
     pub rate: u32,
     /// Mono samples, whole i16 values.
     pub samples: Vec<i16>,

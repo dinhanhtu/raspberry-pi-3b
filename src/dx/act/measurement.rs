@@ -7,7 +7,7 @@
 
 use serde::Deserialize;
 
-use crate::host::calib;
+use crate::chirp;
 
 /// How far the client's median may sit from the recomputed one. Both are the
 /// same arithmetic on the same numbers; the slack covers an `f32` that went
@@ -18,7 +18,7 @@ const MEDIAN_SLACK_MS: f32 = 1.0;
 pub struct Take {
     /// The speaker whose on/off was soloed while this recording was made.
     pub label: String,
-    /// The rate the client decoded at: one of `calib::RATES`.
+    /// The rate the client decoded at: one of `chirp::RATES`.
     pub rate: u32,
     /// Arrival in ms of the wired copy and then the speaker's, one pair per chirp.
     pub pairs: Vec<[f32; 2]>,
@@ -29,11 +29,8 @@ pub struct Take {
 impl Take {
     /// The median gap of the take, once its shape and its claim hold up.
     pub fn median(&self) -> Result<f32, String> {
-        if !calib::RATES.contains(&self.rate) {
+        if !chirp::RATES.contains(&self.rate) {
             return Err(format!("unsupported recording rate {}", self.rate));
-        }
-        if self.pairs.is_empty() {
-            return Err("the take found no chirp pair".to_string());
         }
         if self.pairs.iter().flatten().any(|time| !time.is_finite()) {
             return Err("an arrival time is not a number".to_string());
@@ -41,11 +38,10 @@ impl Take {
         if self.pairs.windows(2).any(|two| two[1][0] <= two[0][0]) {
             return Err("the chirp pairs are not in the order they were heard".to_string());
         }
-        let mut gaps: Vec<f32> = self.pairs.iter().map(|pair| pair[1] - pair[0]).collect();
-        gaps.sort_by(f32::total_cmp);
         // The median of every chirp in the take: one missed copy or one
         // reflection cannot drag the delay with it.
-        let median = gaps[gaps.len() / 2];
+        let median = chirp::median_gap(&self.pairs)
+            .ok_or_else(|| "the take found no chirp pair".to_string())?;
         if !self.delta_ms.is_finite() || (median - self.delta_ms).abs() > MEDIAN_SLACK_MS {
             return Err(format!(
                 "the median gap is {median:.1} ms, not the {} ms sent",

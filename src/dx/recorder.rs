@@ -4,15 +4,15 @@
 // clock: it records from before the chirps until after the copies have arrived,
 // decodes the take and thins it to the correlator's rate. This module is that
 // half - one take in, samples out - and replaces `assets/calibrate.js`'s
-// capture and decode; the measurement page that drives it is FE-011.
+// capture and decode; the measurement page that drives it is `panel::calibrate`.
 //
 // The browser objects live in `capture` and `decode` and exist only in the
 // client. What a take is, and the arithmetic that shapes it, is in `signal` and
 // is the same on both targets, so it is tested on the host.
 
-// The calibrate panel (FE-011) is the first caller; until it lands nothing in
-// the binary reaches this module, only its tests do.
-#![allow(dead_code)]
+// The browser half reaches `signal` and every `Fault`; the Pi's build compiles
+// them for the host tests and the server-rendered first paint, and reaches none.
+#![cfg_attr(not(feature = "web"), allow(dead_code))]
 
 use std::fmt;
 
@@ -20,6 +20,9 @@ use std::fmt;
 pub mod capture;
 #[cfg(feature = "web")]
 mod decode;
+/// A picked recording, decoded the way a take is.
+#[cfg(feature = "web")]
+pub use decode::file;
 pub mod signal;
 
 /// One recording, mono and thinned to [`signal::RATE`], the rate `calib::pairs`

@@ -14,20 +14,15 @@
 
 use std::sync::Mutex;
 
+use crate::chirp::{CHIRP_MS, sweep};
 use crate::host::{airplay, shape, sinks};
 
-/// Rates the phone may send. The chirp lives below 2 kHz, so 4 kHz is the
-/// working rate and a faster recording is only averaged down to it.
-pub const RATES: [u32; 4] = [4_000, 8_000, 16_000, 48_000];
-/// Working rate of the correlator: half the chirp's top, so a copy lands inside
-/// 250 us and the search stays cheap on a Pi 3B (a release build optimises for
-/// size here, not for speed).
-pub const RATE: u32 = 4_000;
-/// The test signal: short enough that the two copies rarely overlap and wide
-/// enough that its peak is a millisecond wide.
-pub const CHIRP_MS: u32 = 120;
-const LOW_HZ: f64 = 400.0;
-const HIGH_HZ: f64 = 1_600.0;
+/// The recording's pairs, with the longest delay the router can set as the
+/// widest gap a speaker may have put between its copy and the wired one.
+pub fn pairs(samples: &[i16], rate: u32) -> Result<Vec<[f32; 2]>, String> {
+    crate::chirp::pairs(samples, rate, shape::MAX_DELAY_MS)
+}
+
 /// Silence on either side of the chirp. Every delay line has to be primed
 /// before the chirp enters it and drained after, or the copy never leaves it:
 /// a delay shorter than the signal swallows the whole signal.
@@ -43,38 +38,6 @@ pub const WAKE_MS: u32 = 12_000;
 /// Peak of the chirp in the burst, well below clipping so two speakers plus
 /// room gain still fit.
 const AMPLITUDE: f32 = 0.5;
-/// A copy scoring below this fraction of the template's own norm is noise that
-/// looks like a chirp: a perfect match scores the template's norm, a broadband
-/// room tops out near a fifth of it even without the chirp.
-const FLOOR: f32 = 0.4;
-/// The second copy has to be at least this loud relative to the first, or it is
-/// the same copy's reverb rather than another device.
-const TWIN: f32 = 0.30;
-/// Two matches closer together than this are one copy, not two.
-const GAP_MS: u32 = 8;
-
-/// The chirp as mono `f32` at [`RATE`]: the shape the recording is searched for.
-pub fn template() -> Vec<f32> {
-    sweep(RATE, CHIRP_MS)
-}
-
-/// A linear sweep under a Hann window, so both ends start and stop at zero and
-/// no speaker is asked to reproduce a step.
-fn sweep(rate: u32, ms: u32) -> Vec<f32> {
-    let count = (u64::from(rate) * u64::from(ms) / 1_000) as usize;
-    let seconds = f64::from(ms) / 1_000.0;
-    (0..count)
-        .map(|index| {
-            let time = index as f64 / f64::from(rate);
-            let through = (time / seconds).clamp(0.0, 1.0);
-            // Phase is the integral of the sweep, not the sweep's own value.
-            let phase =
-                std::f64::consts::TAU * (LOW_HZ * time + (HIGH_HZ - LOW_HZ) * time * through / 2.0);
-            let window = 0.5 - 0.5 * (std::f64::consts::TAU * through).cos();
-            (phase.sin() * window) as f32
-        })
-        .collect()
-}
 
 /// Frames of silence in one build: stereo S16_LE at the card's rate.
 fn silence(ms: u32, out: &mut Vec<u8>) {
@@ -229,145 +192,6 @@ pub fn hold_frames() -> Vec<u8> {
     let mut out = Vec::new();
     keepalive(1_000, &mut out);
     out
-}
-
-/// Average the recording down to [`RATE`]. The chirp has nothing above 2 kHz,
-/// so a plain box average is filter enough and no resampler is needed.
-fn resample(samples: &[i16], rate: u32) -> Vec<f32> {
-    let step = f64::from(rate) / f64::from(RATE);
-    if step <= 1.0 {
-        return samples
-            .iter()
-            .map(|value| f32::from(*value) / 32_768.0)
-            .collect();
-    }
-    let count = (samples.len() as f64 / step).floor() as usize;
-    (0..count)
-        .map(|index| {
-            let start = (index as f64 * step) as usize;
-            let end = (((index + 1) as f64 * step) as usize)
-                .max(start + 1)
-                .min(samples.len());
-            let sum: f64 = samples[start..end]
-                .iter()
-                .map(|value| f64::from(*value))
-                .sum();
-            (sum / (end - start) as f64 / 32_768.0) as f32
-        })
-        .collect()
-}
-
-/// Where a peak really sits between two samples. Without this a copy lands on
-/// the nearest 250 us step, which is still fine, but the difference of two
-/// rounded copies is coarser than the measurement deserves.
-fn refine(score: &[f32], index: usize) -> f32 {
-    if index == 0 || index + 1 >= score.len() {
-        return index as f32;
-    }
-    let left = score[index - 1];
-    let middle = score[index];
-    let right = score[index + 1];
-    let curve = left - 2.0 * middle + right;
-    if curve.abs() < f32::EPSILON {
-        return index as f32;
-    }
-    index as f32 + 0.5 * (left - right) / curve
-}
-
-/// The chirp's projection under every window of the signal, and the norm a
-/// perfect copy scores. Projection magnitude over the signal's own energy under
-/// the window: loud music cannot outvote the chirp by being loud, only by
-/// matching it - which is also why a quiet speaker scores like a loud one.
-fn scores(signal: &[f32], template: &[f32]) -> (Vec<f32>, f64) {
-    let span = template.len();
-    let windows = signal.len() - span + 1;
-    let norm: f64 = template
-        .iter()
-        .map(|value| f64::from(*value) * f64::from(*value))
-        .sum::<f64>()
-        .sqrt();
-    let mut energy: f64 = signal[..span]
-        .iter()
-        .map(|value| f64::from(*value) * f64::from(*value))
-        .sum();
-    let mut score = vec![0.0f32; windows];
-    for lag in 0..windows {
-        if lag > 0 {
-            let gone = f64::from(signal[lag - 1]);
-            let fresh = f64::from(signal[lag + span - 1]);
-            energy += fresh * fresh - gone * gone;
-        }
-        let sum: f64 = template
-            .iter()
-            .enumerate()
-            .map(|(offset, value)| f64::from(signal[lag + offset]) * f64::from(*value))
-            .sum();
-        score[lag] = (sum.abs() / energy.sqrt().max(1e-9)) as f32;
-    }
-    (score, norm)
-}
-
-/// Every pair of copies in the recording, as arrival times in milliseconds from
-/// its start, the wired copy of a pair first. A stream of chirps gives one pair
-/// per chirp, which is what makes a run an average instead of one reading.
-pub fn pairs(samples: &[i16], rate: u32) -> Result<Vec<[f32; 2]>, String> {
-    if !RATES.contains(&rate) {
-        return Err(format!("unsupported recording rate {rate}"));
-    }
-    let signal = resample(samples, rate);
-    let template = template();
-    if signal.len() < template.len() * 2 {
-        return Err("the recording is shorter than the chirp".into());
-    }
-    let (score, norm) = scores(&signal, &template);
-    let floor = FLOOR * norm as f32;
-    // One copy is one peak: the loudest window over a gap-wide radius, above the
-    // floor, and the first window of a plateau of equal ones.
-    let radius = (RATE * GAP_MS / 1_000).max(1) as usize;
-    let mut found: Vec<usize> = Vec::new();
-    for lag in 0..score.len().saturating_sub(1) {
-        if score[lag] < floor {
-            continue;
-        }
-        let from = lag.saturating_sub(radius);
-        let to = (lag + radius + 1).min(score.len());
-        if score[from..to].iter().any(|value| *value > score[lag]) {
-            continue;
-        }
-        if score[from..lag].iter().any(|value| *value == score[lag]) {
-            continue;
-        }
-        found.push(lag);
-    }
-    if found.is_empty() {
-        return Err("no chirp in the recording: is the phone's microphone open?".into());
-    }
-    let times: Vec<f32> = found
-        .iter()
-        .map(|lag| refine(&score, *lag) * 1_000.0 / RATE as f32)
-        .collect();
-    // A pair is a copy and the one after it, as long as a speaker could have put
-    // it there. The repeats are spaced wider than that, so pairs never
-    // interleave and pairing adjacent peaks is what pairs them.
-    let limit = (shape::MAX_DELAY_MS + CHIRP_MS) as f32;
-    let mut pairs: Vec<[f32; 2]> = Vec::new();
-    let mut index = 0;
-    while index + 1 < found.len() {
-        let late = times[index + 1] - times[index];
-        let ratio = score[found[index + 1]] / score[found[index]].max(1e-9);
-        if late >= GAP_MS as f32 && late <= limit && ratio >= TWIN {
-            pairs.push([times[index], times[index + 1]]);
-            index += 2;
-        } else {
-            index += 1;
-        }
-    }
-    if pairs.is_empty() {
-        return Err(
-            "only one copy of the chirp was heard: is the speaker on, and is its volume up?".into(),
-        );
-    }
-    Ok(pairs)
 }
 
 /// What a run found: the delay the wired output needs and the delay each
@@ -594,6 +418,7 @@ pub fn cancel() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chirp::{RATE, template};
 
     /// Every frame under the keepalive's own level: audible as nothing, and to
     /// the measurement nothing either.

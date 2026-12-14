@@ -22,6 +22,7 @@ dioxus = ["dep:dioxus"]
 web = [
     "dioxus", "dioxus/web", "dep:gloo-timers", "dep:gloo-net",
     "dep:js-sys", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:web-sys",
+    "dep:serde_json",
 ]
 server = ["dioxus", "dioxus/server", "host", "dep:axum"]
 # What the Pi-side binary needs whatever draws the pages. rusqlite and libc are
@@ -48,6 +49,10 @@ gloo-timers = { version = "0.3", optional = true, features = ["futures"] }
 # Only the wasm half has a fetch to do it with, so this is a `web` dependency
 # and the Pi's build never compiles it.
 gloo-net = { version = "0.6", optional = true, default-features = false, features = ["http"] }
+# The measure page posts a take's pairs as JSON and reads the route's `Reply`
+# back. serde_json is already linked by dioxus (same lock entry); naming it here
+# only lets the client call it, and the Pi's build never compiles this line.
+serde_json = { version = "1", optional = true }
 # The measurement recorder talks to the browser's own objects. These are the
 # crates dioxus-web already links (same lock entries, so the wasm-bindgen CLI
 # the build script checks is unchanged); naming them here only lets this crate

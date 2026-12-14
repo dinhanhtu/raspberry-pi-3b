@@ -932,6 +932,44 @@ fn the_browse_level_posts_the_forms_the_capture_recorded() {
     assert!(body.contains(r#"href="/browse?path=Rock%20%26%20Roll""#));
 }
 
+/// The measurement card, control for control, against the page the capture
+/// recorded: its one form, every id the script wrote into, the buttons, and the
+/// chirp file link. A Pi with nothing switched on has none of the controls.
+#[test]
+fn the_calibrate_card_is_the_page_the_capture_recorded() {
+    let value = fixture("calibrate");
+    let body = crate::dx::panel::calibrate::rendered_panel();
+    assert_panel_matches("calibrate card", &body, &value);
+    for id in strings(&value, "ids") {
+        assert!(
+            body.contains(&format!(r#"id="{id}""#)),
+            "the calibrate card has no #{id}"
+        );
+    }
+    for button in strings(&value, "buttons") {
+        assert!(
+            body.contains(&format!(">{button}</button>")),
+            "the calibrate card has no '{button}' button"
+        );
+    }
+    assert!(body.contains(r#"href="/act/calibrate/chirps.wav""#));
+    assert!(body.contains(r#"data-cal-play="HOCO""#));
+    assert!(body.contains(r#"data-cal-file="HOCO""#));
+    // Nothing has been measured, and Apply has nothing to write.
+    assert!(body.contains("nothing measured yet"));
+    let apply = body
+        .split("<button")
+        .find(|button| button.contains(r#"id="cal-apply""#))
+        .expect("the Apply button");
+    assert!(apply.split('>').next().unwrap().contains("disabled"));
+
+    let empty = crate::dx::panel::calibrate::rendered_without_speakers();
+    assert!(empty.contains("No speaker is switched on"));
+    assert!(empty.contains(r#"href="/system""#));
+    assert!(posted(&empty).is_empty(), "no speaker, no cancel form");
+    assert!(!empty.contains(r#"id="cal-go""#));
+}
+
 /// Every `action="…"` a piece of markup carries, in the order it appears.
 fn posted(body: &str) -> Vec<String> {
     const LEAD: &str = r#"action=""#;

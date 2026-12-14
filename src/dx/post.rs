@@ -12,6 +12,7 @@
 // a fallback for that - it is the hydrated path, which is the one a phone takes.
 
 use crate::format::{self, Flash};
+use crate::model::Reply;
 
 /// What an action said back.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -91,6 +92,50 @@ pub async fn act(action: &str, fields: &[(&str, String)]) -> Outcome {
         Ok(response) => Outcome::failed(format!("the Pi answered {}", response.status())),
         Err(err) => Outcome::failed(err.to_string()),
     }
+}
+
+/// A measurement route's answer. These routes answer data, not a redirect: a
+/// refused take is the normal case, so it comes back as a `Reply` to read, and
+/// only a route that did not answer at all is an `Err`.
+pub async fn reply(path: &str, fields: &[(&str, String)]) -> Result<Reply, String> {
+    exchange(path, "application/x-www-form-urlencoded", body(fields)).await
+}
+
+/// The same, for the route that takes JSON: the phone's pairs.
+pub async fn reply_json<T: serde::Serialize>(path: &str, sent: &T) -> Result<Reply, String> {
+    #[cfg(feature = "web")]
+    {
+        let json = serde_json::to_string(sent).map_err(|err| err.to_string())?;
+        exchange(path, "application/json", json).await
+    }
+    #[cfg(not(feature = "web"))]
+    {
+        let _ = (path, sent);
+        Err("actions run in the browser".to_string())
+    }
+}
+
+#[cfg(feature = "web")]
+async fn exchange(path: &str, content_type: &str, sent: String) -> Result<Reply, String> {
+    use gloo_net::http::Request;
+
+    let response = Request::post(path)
+        .header("content-type", content_type)
+        .body(sent)
+        .map_err(|err| err.to_string())?
+        .send()
+        .await
+        .map_err(|err| err.to_string())?;
+    if !response.ok() {
+        return Err(format!("{path}: the Pi answered {}", response.status()));
+    }
+    let text = response.text().await.map_err(|err| err.to_string())?;
+    serde_json::from_str(&text).map_err(|err| format!("{path}: {err}"))
+}
+
+#[cfg(not(feature = "web"))]
+async fn exchange(_path: &str, _content_type: &str, _sent: String) -> Result<Reply, String> {
+    Err("actions run in the browser".to_string())
 }
 
 /// The server build has no browser to post from: an event only happens after

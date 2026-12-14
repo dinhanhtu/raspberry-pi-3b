@@ -7,7 +7,7 @@
 // falls to the catch-all.
 use dioxus::prelude::*;
 
-use super::panel::missing::{Missing, Soon};
+use super::panel::missing::Missing;
 use super::panel::player::Player;
 use super::panel::system::System;
 use super::shell::Shell;
@@ -60,8 +60,8 @@ fn Wifi() -> Element {
     rsx! { super::panel::wifi::Wifi {} }
 }
 
-/// `/calibrate`: the panel is Phase 6 (FE-011).
+/// `/calibrate`: the delays, measured with the phone's microphone (FE-011).
 #[component]
 fn Calibrate() -> Element {
-    rsx! { Soon { page: "Align the delays", path: "/calibrate" } }
+    rsx! { super::panel::calibrate::Calibrate {} }
 }

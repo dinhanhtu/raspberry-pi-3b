@@ -42,6 +42,7 @@ impl CalibRead {
             sinks: sinks.into_iter().map(Sink::from).collect(),
             run: run.map(Run::from),
             airplay: Airplay::from(airplay),
+            max_delay_ms: crate::host::shape::MAX_DELAY_MS,
         }
     }
 }

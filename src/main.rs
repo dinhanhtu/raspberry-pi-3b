@@ -11,6 +11,7 @@ mod app;
 mod auth;
 #[cfg(any(feature = "topcoat", feature = "server"))]
 mod boot;
+mod chirp;
 #[cfg(any(feature = "topcoat", feature = "server"))]
 mod config;
 #[cfg(feature = "dioxus")]

@@ -4,6 +4,7 @@
 pub mod audio;
 pub mod bluetooth;
 pub mod browse;
+pub mod calibrate;
 pub mod library;
 pub mod missing;
 pub mod player;

@@ -159,6 +159,8 @@ pub struct CalibRead {
     pub sinks: Vec<Sink>,
     pub run: Option<Run>,
     pub airplay: Airplay,
+    /// The wired output's ceiling: the widest gap the phone may pair copies at.
+    pub max_delay_ms: u32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
