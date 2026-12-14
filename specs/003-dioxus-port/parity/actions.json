@@ -1,0 +1,121 @@
+{
+  "captured_from": "the topcoat build serving on the Pi (100.89.17.83:8080), 2026-12-14",
+  "note": "POST paths the server answers. in_page_fixture says the path appears in the captured HTML; the rest are reached by a button that carries its action in a form built at request time or by the calibrate script.",
+  "post": [
+    {
+      "path": "/act/audio/card",
+      "in_page_fixture": true
+    },
+    {
+      "path": "/act/audio/delay",
+      "in_page_fixture": true
+    },
+    {
+      "path": "/act/audio/level",
+      "in_page_fixture": true
+    },
+    {
+      "path": "/act/audio/mute",
+      "in_page_fixture": true
+    },
+    {
+      "path": "/act/audio/output",
+      "in_page_fixture": true
+    },
+    {
+      "path": "/act/audio/sink",
+      "in_page_fixture": true
+    },
+    {
+      "path": "/act/audio/volume",
+      "in_page_fixture": true
+    },
+    {
+      "path": "/act/bluetooth/action",
+      "in_page_fixture": true
+    },
+    {
+      "path": "/act/bluetooth/power",
+      "in_page_fixture": true
+    },
+    {
+      "path": "/act/bluetooth/scan",
+      "in_page_fixture": true
+    },
+    {
+      "path": "/act/bluetooth/volume",
+      "in_page_fixture": true
+    },
+    {
+      "path": "/act/calibrate/apply",
+      "in_page_fixture": false
+    },
+    {
+      "path": "/act/calibrate/begin",
+      "in_page_fixture": false
+    },
+    {
+      "path": "/act/calibrate/cancel",
+      "in_page_fixture": true
+    },
+    {
+      "path": "/act/calibrate/measure",
+      "in_page_fixture": false
+    },
+    {
+      "path": "/act/calibrate/play",
+      "in_page_fixture": false
+    },
+    {
+      "path": "/act/calibrate/solo",
+      "in_page_fixture": false
+    },
+    {
+      "path": "/act/library/rescan",
+      "in_page_fixture": true
+    },
+    {
+      "path": "/act/player/add",
+      "in_page_fixture": true
+    },
+    {
+      "path": "/act/player/command",
+      "in_page_fixture": true
+    },
+    {
+      "path": "/act/player/load",
+      "in_page_fixture": true
+    },
+    {
+      "path": "/act/player/play",
+      "in_page_fixture": false
+    },
+    {
+      "path": "/act/player/seek",
+      "in_page_fixture": true
+    },
+    {
+      "path": "/act/player/volume",
+      "in_page_fixture": true
+    },
+    {
+      "path": "/act/wifi/connect",
+      "in_page_fixture": false
+    },
+    {
+      "path": "/act/wifi/disconnect",
+      "in_page_fixture": true
+    },
+    {
+      "path": "/act/wifi/scan",
+      "in_page_fixture": true
+    }
+  ],
+  "get": [
+    {
+      "path": "/act/calibrate/chirps.wav",
+      "type": "audio/wav"
+    }
+  ],
+  "answer": "303 to /<page>?ok=<msg> or ?err=<msg>; the GET answers bytes"
+}

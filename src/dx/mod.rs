@@ -1,0 +1,69 @@
+// The Dioxus front-end. Both halves live here: the components the wasm build
+// hydrates and the `#[server]` functions the Pi answers with. The host layer
+// under `crate::host` is the Pi's, untouched by the front-end that reads it.
+//
+// Build:
+//   client  ./scripts/build-wasm.sh
+//   server  cargo build            (the `server` feature is the default)
+//
+// The binary serves the embedded bundle itself, so nothing else is deployed and
+// no `dx` step exists.
+
+use dioxus::prelude::*;
+
+// Shared by both targets: the pages, the reads they call, and the two reducers
+// that keep a polled control from fighting the reader.
+pub mod api;
+pub mod assets;
+pub mod draft;
+pub mod flash;
+pub mod nudge;
+pub mod panel;
+pub mod poll;
+pub mod post;
+pub mod read;
+pub mod recorder;
+pub mod routes;
+pub mod shell;
+pub mod timer;
+
+// The Pi's own half.
+#[cfg(feature = "server")]
+pub mod act;
+#[cfg(feature = "server")]
+pub mod bundle;
+#[cfg(feature = "server")]
+mod entry;
+#[cfg(feature = "server")]
+pub mod media;
+/// The parity gate: the router asked what a browser asks, in process.
+#[cfg(all(test, feature = "server"))]
+mod parity;
+#[cfg(feature = "server")]
+mod plumbing;
+#[cfg(feature = "server")]
+pub mod table {
+    include!(concat!(env!("OUT_DIR"), "/dx_bundle.rs"));
+}
+
+/// The root component: the router under the shell. The same tree renders on the
+/// server and hydrates in the browser, which is what keeps a page's markup and
+/// its handlers in one place.
+#[component]
+pub fn App() -> Element {
+    rsx! {
+        Router::<routes::Route> {}
+    }
+}
+
+/// Entry point for both targets; `launch` hydrates in the wasm build.
+#[cfg(feature = "web")]
+pub fn main() {
+    dioxus::launch(App);
+}
+
+/// The server keeps this name so `main.rs` has one call for both targets.
+#[cfg(all(feature = "server", not(feature = "web")))]
+pub fn main() {
+    entry::serve();
+}

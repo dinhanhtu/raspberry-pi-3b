@@ -183,7 +183,8 @@ pub async fn rescan(cfg: &Config) -> Result<LibraryStatus, String> {
 }
 
 const FOLDER_CACHE_TTL: Duration = Duration::from_secs(60);
-type FolderCache = Option<(Instant, Vec<(String, u64)>)>;
+/// The whole listing of one directory, before any caller's limit is applied.
+type FolderCache = Option<(Instant, std::path::PathBuf, Vec<(String, u64)>)>;
 static FOLDERS: Mutex<FolderCache> = Mutex::new(None);
 
 /// Audio tracks under `dir`, counted by walking it. A folder's number is a
@@ -218,9 +219,12 @@ fn count_audio(dir: &Path) -> u64 {
 /// library changes.
 pub fn music_dir_entries(dir: &Path, limit: usize) -> Vec<(String, u64)> {
     if let Ok(guard) = FOLDERS.lock() {
-        if let Some((at, cached)) = guard.as_ref() {
-            if at.elapsed() < FOLDER_CACHE_TTL {
-                return cached.clone();
+        if let Some((at, cached_dir, cached)) = guard.as_ref() {
+            // The cache holds one directory's whole listing, so the library
+            // card (60 chips) and the browser's fallback (500) share it without
+            // either getting the other's truncation.
+            if at.elapsed() < FOLDER_CACHE_TTL && cached_dir == dir {
+                return cached.iter().take(limit).cloned().collect();
             }
         }
     }
@@ -245,10 +249,10 @@ pub fn music_dir_entries(dir: &Path, limit: usize) -> Vec<(String, u64)> {
         .unwrap_or_default();
     // Cached key: one lowercase allocation per folder, not per comparison.
     out.sort_by_cached_key(|a| a.0.to_lowercase());
-    out.truncate(limit);
     if let Ok(mut guard) = FOLDERS.lock() {
-        *guard = Some((Instant::now(), out.clone()));
+        *guard = Some((Instant::now(), dir.to_path_buf(), out.clone()));
     }
+    out.truncate(limit);
     out
 }
 
@@ -306,6 +310,23 @@ mod tests {
             "a folder counts its audio files recursively; a loose file keeps its size"
         );
     }
+    #[test]
+    fn a_short_listing_does_not_shorten_the_next_longer_one() {
+        let dir = std::env::temp_dir().join(format!("pidash-limits-{}", std::process::id()));
+        for name in ["a", "b", "c"] {
+            std::fs::create_dir_all(dir.join(name)).unwrap();
+        }
+        let few = music_dir_entries(&dir, 1);
+        let all = music_dir_entries(&dir, 10);
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(few.len(), 1);
+        assert_eq!(
+            all.len(),
+            3,
+            "the cached listing was cut to the first caller's limit"
+        );
+    }
+
     #[test]
     fn walk_counts_only_audio_extensions() {
         let dir = std::env::temp_dir().join(format!("pidash-walk-{}", std::process::id()));

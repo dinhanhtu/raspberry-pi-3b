@@ -1,0 +1,60 @@
+{
+  "buttons": [
+    "Measure",
+    "Apply",
+    "Start over",
+    "Chirp HOCO"
+  ],
+  "fields": [
+    {
+      "name": "next",
+      "tag": "input",
+      "type": "hidden"
+    }
+  ],
+  "forms": [
+    {
+      "action": "/act/calibrate/cancel",
+      "fields": [
+        "next"
+      ],
+      "method": "post"
+    }
+  ],
+  "has_insecure_warning": false,
+  "headings": [
+    "Align the delays"
+  ],
+  "ids": [
+    "cal-apply",
+    "cal-go",
+    "cal-log",
+    "cal-results",
+    "cal-stage",
+    "cal-where"
+  ],
+  "link_hrefs": [
+    "/art?placeholder=1",
+    "/icon-192.png",
+    "/manifest.webmanifest",
+    "/style.css?v=235b72df"
+  ],
+  "live_fragments": {},
+  "manifest": true,
+  "nav_links": [
+    "/",
+    "/act/calibrate/chirps.wav",
+    "/bluetooth",
+    "/browse",
+    "/library",
+    "/system",
+    "/wifi"
+  ],
+  "page": "/calibrate",
+  "script_srcs": [
+    "/calibrate.js?v=584f8da6",
+    "/live.js?v=c942eeb6"
+  ],
+  "status": 200,
+  "title": "pi-dash"
+}

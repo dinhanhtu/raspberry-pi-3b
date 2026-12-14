@@ -11,7 +11,7 @@ Flash the card, then run the box:
 | `scripts/ape-to-flac.sh` | Convert APE albums to FLAC before they go on the card |
 | `scripts/sanitize-filenames.sh` | Strip filename characters Samba and minidlna choke on |
 | `deploy/` | The dashboard binary: static armv7 build, systemd unit, rollout script |
-| `src/`, `assets/` | Dashboard source - topcoat SSR server, embedded CSS and JS |
+| `src/`, `assets/` | Dashboard source - one Dioxus app (`src/dx/`): SSR `server` binary + `web` wasm client, bundle embedded; `assets/` holds the icons and `style.css` |
 
 ## Credentials (once)
 
@@ -85,8 +85,8 @@ Install from there in Chrome on Android: menu → **Install app**. The manifest
 asks for `display: standalone`, so the icon opens without browser chrome and the
 tab bar lands on the safe area. Chrome fetches the tailnet name through
 MagicDNS, so Tailscale must be running on the phone. Icons live in
-`assets/icon-{192,512,maskable}.png`; the manifest is inlined in
-`src/app/manifest.rs`.
+`assets/icon-{192,512,maskable}.png`; the manifest is served by the Dioxus
+route layer (`src/dx/plumbing.rs`).
 
 The public hostname is a Cloudflare Tunnel run on the Pi by
 `cloudflared-pi-dash.service` (`/etc/cloudflared/config.yml`, tunnel `pi-dash`,
@@ -99,7 +99,7 @@ sudo systemctl restart pi-dash     # after changing the password
 
 The gate matches the request `Host`, so LAN and Tailscale requests are untouched
 (tailnet members reach the dashboard without the password).
-`/manifest.webmanifest`, the three icons, `/style.css` and `/live.js` stay open on
+`/manifest.webmanifest`, the three icons and `/style.css` stay open on
 the public host — Chrome fetches them for its installability check without the
 credentials it already holds, and none of them carries data. Pages, `/frag/*` and
 every action need the password. The workstation copy of the credentials is
@@ -115,17 +115,29 @@ every action need the password. The workstation copy of the credentials is
 ## Dashboard
 
 One static armv7 binary on `:8080` - status, library, MPD playback, volume,
-Bluetooth. Every panel is rendered server-side (topcoat SSR) and the CSS and JS
-are compiled in, so the Pi needs no interpreter and no libraries. A freshly
-flashed card carries the binary on the data partition and serves it on first
-boot.
+Bluetooth. It is one Dioxus app built for two targets: the `server` binary
+renders every page server-side and the `web` wasm client hydrates it in the
+browser. The wasm bundle (CSS and JS included) is compiled into the binary, so
+the Pi needs no interpreter and no libraries and nothing else is deployed. A
+freshly flashed card carries the binary on the data partition and serves it on
+first boot.
 
 ```bash
-cargo run --release         # local: http://127.0.0.1:8080
-cargo test                  # parsers, MPD client, route table
-./deploy/deploy.sh          # cross-build, install and restart on the Pi
-./deploy/deploy.sh --build-only   # just the armv7 musl binary
+./scripts/build-wasm.sh --release   # the wasm client bundle (3 MB gzip budget)
+cargo run --release         # local: http://127.0.0.1:8080 (embeds the bundle)
+cargo test                  # parsers, MPD client, parity suite, route table
+./deploy/deploy.sh          # bundle + armv7 cross-build, install, restart on the Pi
+./deploy/deploy.sh --build-only   # the bundle and the armv7 musl binary, no deploy
 ```
+
+The build is two artefacts: `build-wasm.sh` leaves the client bundle under
+`target/wasm-bindgen/` and `build.rs` embeds it into the server binary, so the
+bundle has to be built first — `deploy.sh` runs them in that order and fails the
+deploy if the gzipped bundle is over 3 MB. The calibrate page records the mic
+through the browser's `MediaRecorder`, which only runs on a secure origin: it
+works on `localhost` and over the tailnet HTTPS name, but on a plain `http://`
+LAN address the browser blocks the capture and the page shows an insecure-origin
+warning.
 
 Overrides (all optional): `PI_DATA_DIR`, `PI_MUSIC_DIR`, `MINIDLNA_DB`,
 `MPD_HOST`, `MPD_PORT`, `PI_DASH_HOST`, `PI_DASH_PORT`, plus
@@ -134,7 +146,8 @@ unit is `deploy/pi-dash.service`; it runs as root because the panels restart
 minidlna and drive `bluetoothctl` and `amixer`. On the LAN there is no
 authentication - anyone who reaches `:8080` can drive the player and the Wi-Fi
 list - so keep the LAN open only where you trust the devices on it. Design and
-scope: `specs/001-topcoat-ssr-port/`.
+scope: `specs/001-topcoat-ssr-port/` (original) and `specs/003-dioxus-port/`
+(the Dioxus port).
 
 ## AirPlay
 
@@ -261,7 +274,7 @@ pi-dash re-pins `default` to the jack in three places, writing the same
 
 | when | where |
 |---|---|
-| at startup, before the delay stage opens the card | `main.rs` |
+| at startup, before the delay stage opens the card | `boot.rs` |
 | whenever the delay stage cannot open the device | `shape.rs` |
 | whenever an AirPlay sink cannot open `default` | `airplay.rs` |
 

@@ -1,0 +1,836 @@
+// The audio panel: the card the player's sound leaves by, the wired stage that
+// levels and delays it, and every speaker the router can reach.
+//
+// The markup is the one the deployed dashboard showed - the same card, the
+// same headings, the same seven forms carrying the same field names - so a
+// reader's page keeps its shape when the front-end changes, and the parity gate
+// can hold the port to the capture.
+//
+// Three rules make the controls usable from a phone:
+//  * a number the reader is choosing is theirs until it is sent, so a poll can
+//    never put the server's value back under the finger (`Draft`);
+//  * a press posts its form by fetch and stays where the reader is, so the tab
+//    does not reload and the card keeps its place on the screen;
+//  * every form still posts itself when the client has not hydrated, and the
+//    action's own `303` carries the answer back to the page it came from.
+//
+// The card is the DAC knob; MPD's software volume is in the now-playing panel.
+// The topcoat page polled this panel as a fragment and filled the AirPlay frame
+// count from a second route, because rebuilding the markup moved the sliders.
+// The port's poll feeds signals, so the count rides in the same answer and the
+// panel is one form-free fragment endpoint fewer.
+
+use std::collections::BTreeMap;
+
+use dioxus::prelude::*;
+
+use crate::dx::api;
+use crate::dx::draft::Draft;
+use crate::dx::flash::{FlashSlot, settle};
+use crate::dx::nudge::Nudge;
+use crate::dx::poll;
+use crate::dx::post;
+use crate::dx::read::audio::{Airplay, Sink};
+use crate::dx::read::{AudioRead, Read};
+use crate::dx::routes::Route;
+
+#[component]
+pub fn Audio() -> Element {
+    let shown = poll::live(5, api::panel_audio)?;
+    // The first answer seeds the drafts, so the markup the server sends already
+    // carries the real numbers: a page without the client is not a page whose
+    // sliders jump from zero once hydration lands.
+    let boot = shown().map(|read| read.value).unwrap_or_default();
+    let mut level = use_signal(|| Draft::new(boot.status.level.unwrap_or(-1)));
+    let mut stage_level = use_signal(|| Draft::new(i64::from(boot.stage.stage.level)));
+    let mut stage_delay = use_signal(|| Draft::new(i64::from(boot.stage.stage.delay_ms)));
+    // One draft per speaker, keyed by the label the panel shows. A speaker the
+    // router has never listed gets its row's draft on the answer that lists it.
+    let mut delays = use_signal(BTreeMap::<String, Draft<i64>>::new);
+
+    // Every answer feeds the controls, and only the ones nobody is editing
+    // move: `heard` is the rule, and this is the one place it is applied.
+    use_effect(move || {
+        if let Some(read) = shown() {
+            level.with_mut(|draft| draft.heard(read.value.status.level.unwrap_or(-1)));
+            stage_level.with_mut(|draft| draft.heard(i64::from(read.value.stage.stage.level)));
+            stage_delay.with_mut(|draft| draft.heard(i64::from(read.value.stage.stage.delay_ms)));
+            delays.with_mut(|map| {
+                for sink in &read.value.sinks {
+                    match map.get_mut(&sink.label) {
+                        Some(draft) => draft.heard(i64::from(sink.delay_ms)),
+                        None => {
+                            map.insert(sink.label.clone(), Draft::new(i64::from(sink.delay_ms)));
+                        }
+                    }
+                }
+            });
+        }
+    });
+
+    let path = use_route::<Route>().to_string();
+    rsx! {
+        match shown() {
+            None => rsx! {
+                section { class: "card",
+                    p { class: "muted", "reading the host…" }
+                }
+            },
+            Some(read) => rsx! {
+                Card { read, level, stage_level, stage_delay, delays, path }
+            },
+        }
+    }
+}
+
+/// The card itself. Split from the poll so the markup reads as the page does.
+#[component]
+fn Card(
+    read: Read<AudioRead>,
+    level: Signal<Draft<i64>>,
+    stage_level: Signal<Draft<i64>>,
+    stage_delay: Signal<Draft<i64>>,
+    delays: Signal<BTreeMap<String, Draft<i64>>>,
+    path: String,
+) -> Element {
+    let slot = use_context::<FlashSlot>();
+    let nudge = use_context::<Nudge>();
+    let error = read.error.clone();
+    let AudioRead {
+        status,
+        stage,
+        airplay,
+        sinks,
+        outputs,
+        max_delay_ms,
+    } = read.value;
+
+    let default_card = status.default_card;
+    let cards = status.cards;
+    let default_name = default_card
+        .and_then(|index| cards.iter().find(|card| card.index == index))
+        .map(|card| card.name.clone())
+        .unwrap_or_else(|| "none detected".to_string());
+    let card_level = status.level.unwrap_or(-1);
+    let muted = status.muted.unwrap_or(false);
+    let percent = card_level.clamp(0, 100) as f64;
+    let mute_target = if muted { "0" } else { "1" };
+    let mute_label = if muted { "Unmute" } else { "Mute" };
+    let meter_tone = if muted { "bad" } else { "" };
+    let level_value = *level.cloned().show();
+    let stage_level_value = *stage_level.cloned().show();
+
+    let stage_state = if stage.ready { "live" } else { "waiting" };
+    let stage_tone = if stage.ready { "good" } else { "bad" };
+    let stage_error = stage.error.clone().unwrap_or_default();
+    let stage_delay_value = *stage_delay.cloned().show();
+
+    let airplay_state = if airplay.measuring {
+        "measuring"
+    } else if airplay.streaming {
+        "streaming"
+    } else if airplay.running {
+        "idle"
+    } else {
+        "off"
+    };
+    let airplay_tone = if airplay.streaming { "good" } else { "" };
+    let detail = airplay_detail(&airplay);
+    let airplay_error = airplay.error.clone().unwrap_or_default();
+    let frames = airplay.frames;
+    let streaming = airplay.streaming;
+
+    let send_stage_level = {
+        let path = path.clone();
+        move |evt: FormEvent| {
+            evt.prevent_default();
+            send_number(
+                "/act/audio/level",
+                "level",
+                stage_level,
+                path.clone(),
+                nudge,
+                slot,
+            );
+        }
+    };
+    let send_card_level = {
+        let path = path.clone();
+        move |evt: FormEvent| {
+            evt.prevent_default();
+            send_number(
+                "/act/audio/volume",
+                "level",
+                level,
+                path.clone(),
+                nudge,
+                slot,
+            );
+        }
+    };
+    let send_stage_delay = {
+        let path = path.clone();
+        move |evt: FormEvent| {
+            evt.prevent_default();
+            send_number(
+                "/act/audio/delay",
+                "delay_ms",
+                stage_delay,
+                path.clone(),
+                nudge,
+                slot,
+            );
+        }
+    };
+
+    rsx! {
+        section { class: "card",
+            div { class: "spread",
+                h2 { "Card output" }
+                span { class: "badge good", "{default_name}" }
+            }
+            if let Some(text) = error {
+                p { class: "banner err", "{text}" }
+            }
+            div { class: "row",
+                for card in cards {
+                    if Some(card.index) == default_card {
+                        span { key: "{card.index}", class: "badge good", "{card.name}" }
+                    } else {
+                        form {
+                            key: "{card.index}",
+                            method: "post",
+                            action: "/act/audio/card",
+                            class: "row",
+                            input { r#type: "hidden", name: "card", value: "{card.index}" }
+                            input { r#type: "hidden", name: "next", value: "{path}" }
+                            button {
+                                r#type: "submit",
+                                class: "tiny",
+                                title: "Send the player's audio to this card",
+                                onclick: {
+                                    let index = card.index.to_string();
+                                    let path = path.clone();
+                                    move |evt: MouseEvent| {
+                                        evt.prevent_default();
+                                        send_fields(
+                                            "/act/audio/card",
+                                            vec![("card", index.clone())],
+                                            path.clone(),
+                                            nudge,
+                                            slot,
+                                        );
+                                    }
+                                },
+                                "{card.name}"
+                            }
+                        }
+                    }
+                }
+            }
+            if status.control.is_none() {
+                p { class: "empty", "No playback control on the active card — use the MPD volume above." }
+            } else {
+                div { style: "margin-top:12px",
+                    div { class: "bar {meter_tone}",
+                        i { style: "width:{percent:.1}%" }
+                    }
+                    div { class: "times",
+                        span { class: "mono",
+                            if muted {
+                                "muted"
+                            } else {
+                                "{card_level}%"
+                            }
+                        }
+                        span { class: "muted small", "{status.control.clone().unwrap_or_default()}" }
+                    }
+                }
+                form {
+                    method: "post",
+                    action: "/act/audio/volume",
+                    class: "row",
+                    style: "margin-top:8px",
+                    onsubmit: send_card_level,
+                    Pair {
+                        value: level_value,
+                        max: 100,
+                        name: "level",
+                        on_input: move |value: i64| level.with_mut(|draft| draft.edited(value)),
+                    }
+                    button { class: "tiny", "Set" }
+                    input { r#type: "hidden", name: "next", value: "{path}" }
+                }
+                form { method: "post", action: "/act/audio/mute", class: "row",
+                    input { r#type: "hidden", name: "muted", value: "{mute_target}" }
+                    input { r#type: "hidden", name: "next", value: "{path}" }
+                    button {
+                        r#type: "submit",
+                        class: "tiny",
+                        onclick: {
+                            let muted = mute_target.to_string();
+                            let path = path.clone();
+                            move |evt: MouseEvent| {
+                                evt.prevent_default();
+                                send_fields(
+                                    "/act/audio/mute",
+                                    vec![("muted", muted.clone())],
+                                    path.clone(),
+                                    nudge,
+                                    slot,
+                                );
+                            }
+                        },
+                        "{mute_label}"
+                    }
+                }
+            }
+            div { class: "spread", style: "margin-top:16px",
+                span { class: "muted small", "Delay stage" }
+                span { class: "badge {stage_tone}", "{stage_state}" }
+            }
+            p { class: "muted small",
+                "The player's card output runs through this stage: it sets that output's own level and holds it back so the wired speakers can be lined up with a Bluetooth one (that speaker reaches you about a second late)."
+            }
+            form { method: "post", action: "/act/audio/level", class: "row", onsubmit: send_stage_level,
+                Pair {
+                    value: stage_level_value,
+                    max: 100,
+                    name: "level",
+                    on_input: move |value: i64| stage_level.with_mut(|draft| draft.edited(value)),
+                }
+                span { class: "muted small", "%" }
+                button { class: "tiny", "Set level" }
+                input { r#type: "hidden", name: "next", value: "{path}" }
+            }
+            form { method: "post", action: "/act/audio/delay", class: "row", onsubmit: send_stage_delay,
+                Pair {
+                    value: stage_delay_value,
+                    max: max_delay_ms,
+                    name: "delay_ms",
+                    on_input: move |value: i64| stage_delay.with_mut(|draft| draft.edited(value)),
+                }
+                span { class: "muted small", "ms" }
+                button { class: "tiny", "Set delay" }
+                input { r#type: "hidden", name: "next", value: "{path}" }
+            }
+            if !stage_error.is_empty() {
+                p { class: "muted small", "{stage_error}" }
+            }
+            p { class: "muted small",
+                a { href: "/calibrate", "Measure these delays with the phone" }
+            }
+            div { class: "spread", style: "margin-top:16px",
+                span { class: "muted small", "AirPlay" }
+                span { class: "badge {airplay_tone}", "{airplay_state}" }
+            }
+            p { class: "muted small",
+                "{detail}"
+                if streaming {
+                    span { " {frames} frames so far." }
+                }
+            }
+            for link in &airplay.bt {
+                SinkRow {
+                    key: "{link.label}",
+                    label: link.label.clone(),
+                    live: link.live,
+                    // The row's own draft, so a poll that lands while the
+                    // reader is dragging this speaker's slider leaves it alone.
+                    delay: {
+                        let label = &link.label;
+                        delays
+                            .read()
+                            .get(label)
+                            .map(|draft| *draft.show())
+                            .unwrap_or_else(|| i64::from(knobs(&sinks, label).delay_ms))
+                    },
+                    enabled: knobs(&sinks, &link.label).enabled,
+                    max_delay_ms,
+                    path: path.clone(),
+                    on_toggle: {
+                        let label = link.label.clone();
+                        let target = if knobs(&sinks, &label).enabled { "0" } else { "1" };
+                        let target = target.to_string();
+                        let path = path.clone();
+                        move |_: ()| {
+                            send_fields(
+                                "/act/audio/sink",
+                                vec![("label", label.clone()), ("enabled", target.clone())],
+                                path.clone(),
+                                nudge,
+                                slot,
+                            );
+                        }
+                    },
+                    on_input: {
+                        let label = link.label.clone();
+                        move |value: i64| {
+                            delays.with_mut(|map| match map.get_mut(&label) {
+                                Some(draft) => draft.edited(value),
+                                None => {
+                                    let mut draft = Draft::new(value);
+                                    draft.edited(value);
+                                    map.insert(label.clone(), draft);
+                                }
+                            });
+                        }
+                    },
+                    on_delay: {
+                        let label = link.label.clone();
+                        let path = path.clone();
+                        move |value: i64| {
+                            let label = label.clone();
+                            let path = path.clone();
+                            spawn(async move {
+                                let outcome = post::act(
+                                    "/act/audio/sink",
+                                    &[
+                                        ("label", label.clone()),
+                                        ("delay_ms", value.to_string()),
+                                        ("next", path.clone()),
+                                    ],
+                                )
+                                .await;
+                                let good = outcome.good();
+                                delays.with_mut(|map| match map.get_mut(&label) {
+                                    Some(draft) if good => draft.submitted(value),
+                                    Some(draft) => draft.rejected(),
+                                    None => {}
+                                });
+                                settle(outcome, nudge, slot);
+                            });
+                        }
+                    },
+                }
+            }
+            if !outputs.is_empty() {
+                div { class: "spread", style: "margin-top:16px",
+                    span { class: "muted small", "Player outputs" }
+                    span { class: "muted small", "every speaker the player can reach" }
+                }
+                for output in outputs {
+                    div { key: "{output.name}", class: "row",
+                        span { class: "mono small", "{output.name}" }
+                        form { method: "post", action: "/act/audio/output",
+                            input { r#type: "hidden", name: "name", value: "{output.name}" }
+                            input {
+                                r#type: "hidden",
+                                name: "on",
+                                value: if output.enabled { "0" } else { "1" }
+                            }
+                            input { r#type: "hidden", name: "next", value: "{path}" }
+                            button {
+                                r#type: "submit",
+                                class: "tiny",
+                                onclick: {
+                                    let name = output.name.clone();
+                                    let on = if output.enabled { "0" } else { "1" }.to_string();
+                                    let path = path.clone();
+                                    move |evt: MouseEvent| {
+                                        evt.prevent_default();
+                                        send_fields(
+                                            "/act/audio/output",
+                                            vec![("name", name.clone()), ("on", on.clone())],
+                                            path.clone(),
+                                            nudge,
+                                            slot,
+                                        );
+                                    }
+                                },
+                                if output.enabled {
+                                    "On"
+                                } else {
+                                    "Off"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if !airplay_error.is_empty() {
+                p { class: "muted small", "{airplay_error}" }
+            }
+        }
+    }
+}
+
+/// One speaker: its badge, the switch that takes it in or out of the mix, and
+/// its own delay.
+#[component]
+fn SinkRow(
+    label: String,
+    live: bool,
+    delay: i64,
+    enabled: bool,
+    max_delay_ms: u32,
+    path: String,
+    on_toggle: EventHandler<()>,
+    on_input: EventHandler<i64>,
+    on_delay: EventHandler<i64>,
+) -> Element {
+    let tone = if live { "good" } else { "" };
+    let target = if enabled { "0" } else { "1" };
+    let toggle = if enabled { "Off" } else { "On" };
+    rsx! {
+        div { class: "row", style: "margin-top:8px",
+            span { class: "badge {tone}", "{label}" }
+            form { method: "post", action: "/act/audio/sink",
+                input { r#type: "hidden", name: "label", value: "{label}" }
+                input { r#type: "hidden", name: "enabled", value: "{target}" }
+                input { r#type: "hidden", name: "next", value: "{path}" }
+                button {
+                    r#type: "submit",
+                    class: "tiny",
+                    onclick: move |evt: MouseEvent| {
+                        evt.prevent_default();
+                        on_toggle.call(());
+                    },
+                    "{toggle}"
+                }
+            }
+            form {
+                method: "post",
+                action: "/act/audio/sink",
+                class: "row",
+                onsubmit: move |evt: FormEvent| {
+                    evt.prevent_default();
+                    on_delay.call(delay);
+                },
+                Pair { value: delay, max: max_delay_ms, name: "delay_ms", on_input }
+                span { class: "muted small", "ms" }
+                button { class: "tiny", "Set delay" }
+                input { r#type: "hidden", name: "label", value: "{label}" }
+                input { r#type: "hidden", name: "next", value: "{path}" }
+            }
+        }
+    }
+}
+
+/// A number and its slider: one draft, so dragging moves the number and typing
+/// moves the slider, and both show the same value a poll may not take back.
+#[component]
+fn Pair(value: i64, max: u32, name: String, on_input: EventHandler<i64>) -> Element {
+    rsx! {
+        input {
+            r#type: "range",
+            min: "0",
+            max: "{max}",
+            value: "{value}",
+            oninput: move |evt: FormEvent| {
+                on_input.call(evt.value().parse().unwrap_or(0));
+            },
+        }
+        input {
+            r#type: "number",
+            class: "num",
+            name: "{name}",
+            min: "0",
+            max: "{max}",
+            step: "1",
+            value: "{value}",
+            oninput: move |evt: FormEvent| {
+                on_input.call(evt.value().parse().unwrap_or(0));
+            },
+        }
+    }
+}
+
+/// One number control's submit: send what the field shows, keep it under the
+/// finger, and hand a refusal back to the value the server holds.
+fn send_number(
+    action: &'static str,
+    field: &'static str,
+    mut draft: Signal<Draft<i64>>,
+    path: String,
+    nudge: Nudge,
+    slot: FlashSlot,
+) {
+    let value = *draft.cloned().show();
+    spawn(async move {
+        let outcome = post::act(action, &[(field, value.to_string()), ("next", path)]).await;
+        let good = outcome.good();
+        draft.with_mut(|draft| {
+            if good {
+                draft.submitted(value);
+            } else {
+                draft.rejected();
+            }
+        });
+        settle(outcome, nudge, slot);
+    });
+}
+
+/// One press that is only buttons and hidden fields: post them and stay where
+/// the reader is.
+fn send_fields(
+    action: &'static str,
+    fields: Vec<(&'static str, String)>,
+    path: String,
+    nudge: Nudge,
+    slot: FlashSlot,
+) {
+    spawn(async move {
+        let mut sent = fields;
+        sent.push(("next", path));
+        let outcome = post::act(action, &sent).await;
+        settle(outcome, nudge, slot);
+    });
+}
+
+/// The knobs the host keeps for a speaker, or the ones it would start it with:
+/// on, and level with the wired output until someone moves it.
+fn knobs(sinks: &[Sink], label: &str) -> Sink {
+    sinks
+        .iter()
+        .find(|sink| sink.label == label)
+        .cloned()
+        .unwrap_or(Sink {
+            label: label.to_string(),
+            enabled: true,
+            delay_ms: 0,
+        })
+}
+
+/// `a`, `a and b`, `a, b, and c` - small lists read better than a join.
+fn names(list: &[&str]) -> String {
+    match list {
+        [] => "nothing".to_string(),
+        [one] => (*one).to_string(),
+        [first, second] => format!("{first} and {second}"),
+        _ => format!(
+            "{}, and {}",
+            list[..list.len() - 1].join(", "),
+            list[list.len() - 1]
+        ),
+    }
+}
+
+/// What the router is doing, in one sentence: a chip run holding the outputs,
+/// a stopped run, or which speakers are open and which are not.
+fn airplay_detail(airplay: &Airplay) -> String {
+    let live: Vec<&str> = airplay
+        .bt
+        .iter()
+        .filter(|link| link.live)
+        .map(|link| link.label.as_str())
+        .collect();
+    let dead: Vec<&str> = airplay
+        .bt
+        .iter()
+        .filter(|link| !link.live)
+        .map(|link| link.label.as_str())
+        .collect();
+    if airplay.measuring {
+        "The chirp run is holding the outputs while it measures. A receiver that starts from a stopped run takes them back; Apply or Start over on the measure page hands them back at once.".to_string()
+    } else if !airplay.streaming {
+        "The receiver plays into a loopback; when AirPlay starts the router takes the card over and MPD stops.".to_string()
+    } else if airplay.wired && live.is_empty() && dead.is_empty() {
+        "Playing to the wired output only — no Bluetooth sink is configured.".to_string()
+    } else if airplay.wired && dead.is_empty() {
+        format!(
+            "Playing to the wired output (delayed and levelled here) and to {}.",
+            names(&live)
+        )
+    } else if airplay.wired && live.is_empty() {
+        format!(
+            "Playing to the wired output only: {} not open.",
+            names(&dead)
+        )
+    } else if airplay.wired {
+        format!(
+            "Playing to the wired output and to {}; {} not open.",
+            names(&live),
+            names(&dead)
+        )
+    } else if !live.is_empty() {
+        format!(
+            "Playing to {} only: the wired card is not open.",
+            names(&live)
+        )
+    } else {
+        "Streaming, but no output opened — see the error below.".to_string()
+    }
+}
+
+/// The panel rendered with one of every row, for the parity gate. A page on a
+/// machine with no Bluetooth speaker has no sink row to post from, and the
+/// capture's page was the Pi's, which had two - so the gate reads the panel
+/// itself rather than a page whose rows belong to the host it runs on.
+#[cfg(all(test, feature = "server"))]
+pub(crate) fn rendered_panel() -> String {
+    dioxus::ssr::render_element(rsx! {
+        Harness { read: one_of_every_row() }
+    })
+}
+
+/// The read the gate renders: two cards with a mixer, a live stage, a streaming
+/// router with a speaker open and one shut, and MPD's two outputs.
+#[cfg(all(test, feature = "server"))]
+fn one_of_every_row() -> Read<AudioRead> {
+    use crate::dx::read::audio::{
+        Airplay, Audio, Card as Card_, Link, Output, Sink as Knobs, Stage, StageStatus,
+    };
+    Read::ok(AudioRead {
+        status: Audio {
+            cards: vec![
+                Card_ {
+                    index: 0,
+                    name: "Loopback".to_string(),
+                    usb: false,
+                },
+                Card_ {
+                    index: 1,
+                    name: "vc4hdmi".to_string(),
+                    usb: false,
+                },
+            ],
+            default_card: Some(0),
+            control: Some("PCM".to_string()),
+            level: Some(70),
+            muted: Some(false),
+        },
+        stage: StageStatus {
+            stage: Stage {
+                level: 90,
+                delay_ms: 120,
+            },
+            ready: true,
+            error: None,
+        },
+        airplay: Airplay {
+            running: true,
+            streaming: true,
+            wired: true,
+            bt: vec![
+                Link {
+                    label: "hoco".to_string(),
+                    live: true,
+                },
+                Link {
+                    label: "btr5".to_string(),
+                    live: false,
+                },
+            ],
+            frames: 42,
+            ..Airplay::default()
+        },
+        sinks: vec![
+            Knobs {
+                label: "hoco".to_string(),
+                enabled: true,
+                delay_ms: 300,
+            },
+            Knobs {
+                label: "btr5".to_string(),
+                enabled: false,
+                delay_ms: 900,
+            },
+        ],
+        outputs: vec![
+            Output {
+                name: "Card output".to_string(),
+                enabled: true,
+            },
+            Output {
+                name: "hoco".to_string(),
+                enabled: false,
+            },
+        ],
+        max_delay_ms: 3000,
+    })
+}
+
+/// The panel without a host or a router: the drafts its card reads are made
+/// here, and the two providers the card's controls settle into are mounted
+/// empty so a press in the markup has somewhere to go.
+#[cfg(all(test, feature = "server"))]
+#[component]
+fn Harness(read: Read<AudioRead>) -> Element {
+    let boot = read.value.clone();
+    let level = use_signal(|| Draft::new(boot.status.level.unwrap_or(-1)));
+    let stage_level = use_signal(|| Draft::new(i64::from(boot.stage.stage.level)));
+    let stage_delay = use_signal(|| Draft::new(i64::from(boot.stage.stage.delay_ms)));
+    let delays = use_signal(|| {
+        boot.sinks
+            .iter()
+            .map(|sink| (sink.label.clone(), Draft::new(i64::from(sink.delay_ms))))
+            .collect::<BTreeMap<String, Draft<i64>>>()
+    });
+    FlashSlot::provide(crate::format::Flash::default());
+    Nudge::provide();
+    rsx! {
+        Card { read, level, stage_level, stage_delay, delays, path: "/".to_string() }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dx::read::audio::Link;
+
+    fn link(label: &str, live: bool) -> Link {
+        Link {
+            label: label.to_string(),
+            live,
+        }
+    }
+
+    /// The sentence is assembled from counts of one, two and more, which is
+    /// exactly where a join reads wrong.
+    #[test]
+    fn a_short_list_of_speakers_reads_as_a_sentence() {
+        assert_eq!(names(&[]), "nothing");
+        assert_eq!(names(&["hoco"]), "hoco");
+        assert_eq!(names(&["hoco", "btr5"]), "hoco and btr5");
+        assert_eq!(names(&["hoco", "btr5", "fosi"]), "hoco, btr5, and fosi");
+    }
+
+    /// The detail is the only place a reader learns why the wired card is not
+    /// in the mix, so each state says its own thing.
+    #[test]
+    fn the_detail_says_what_the_mix_is() {
+        let measuring = Airplay {
+            running: true,
+            streaming: true,
+            measuring: true,
+            wired: true,
+            ..Airplay::default()
+        };
+        assert!(airplay_detail(&measuring).contains("chirp run"));
+
+        let stopped = Airplay::default();
+        assert!(airplay_detail(&stopped).contains("loopback"));
+
+        let only_wired = Airplay {
+            running: true,
+            streaming: true,
+            wired: true,
+            bt: vec![link("hoco", false)],
+            ..Airplay::default()
+        };
+        assert_eq!(
+            airplay_detail(&only_wired),
+            "Playing to the wired output only: hoco not open."
+        );
+
+        let both = Airplay {
+            running: true,
+            streaming: true,
+            wired: true,
+            bt: vec![link("hoco", true), link("btr5", true)],
+            ..Airplay::default()
+        };
+        assert_eq!(
+            airplay_detail(&both),
+            "Playing to the wired output (delayed and levelled here) and to hoco and btr5."
+        );
+
+        let no_output = Airplay {
+            running: true,
+            streaming: true,
+            ..Airplay::default()
+        };
+        assert!(airplay_detail(&no_output).contains("no output opened"));
+    }
+}

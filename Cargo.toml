@@ -3,22 +3,80 @@ name = "pi-dash"
 version = "2.0.0"
 edition = "2024"
 rust-version = "1.85"
-description = "Raspberry Pi 3B audio dashboard: server-rendered topcoat app over MPD, ALSA, minidlna, Bluetooth and WiFi"
+description = "Raspberry Pi 3B audio dashboard: a Dioxus client and server over MPD, ALSA, minidlna, Bluetooth and WiFi"
 license = "PolyForm-Noncommercial-1.0.0"
 publish = false
 
+[features]
+# pi-dash is a Dioxus app: a wasm client (`web`) and the Pi's server binary
+# (`server`) share the same components and `#[server]` functions. `server` is
+# the default because it is what the Pi runs; the wasm bundle is built
+# explicitly for `wasm32-unknown-unknown` with `web`.
+default = ["server"]
+# The client half is built for wasm32 with `web`, the server half for the Pi
+# with `server`; both link the same `#[server]` functions and components.
+dioxus = ["dep:dioxus"]
+web = [
+    "dioxus", "dioxus/web", "dep:gloo-timers", "dep:gloo-net",
+    "dep:js-sys", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:web-sys",
+    "dep:serde_json",
+]
+server = ["dioxus", "dioxus/server", "host", "dep:axum"]
+# The host layer (MPD, ALSA, Bluetooth, WiFi, minidlna, subprocesses) the Pi
+# binary runs behind the pages. rusqlite and libc are host-only: a wasm client
+# has no filesystem index and no statvfs.
+host = ["dep:tokio", "dep:rusqlite", "dep:libc"]
+
 [dependencies]
-topcoat = { version = "=0.12.1", default-features = false, features = ["router", "view", "serve", "discover"] }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "time", "sync"] }
+dioxus = { version = "=0.7.10", optional = true, default-features = false, features = ["lib", "launch", "fullstack", "router"] }
+tokio = { version = "1", optional = true, features = ["rt-multi-thread", "macros", "process", "time", "sync"] }
 serde = { version = "1", features = ["derive"] }
 # The minidlna index is a sqlite file and the card has no sqlite3 CLI; bundled
 # avoids a libsqlite3-dev cross build and a subprocess per poll.
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.37", optional = true, features = ["bundled"] }
 # statvfs for the disk tile; std has no equivalent.
-libc = "0.2"
+libc = { version = "0.2", optional = true }
+# The server's own routes (assets, the client bundle, auth) are axum handlers on
+# the router dioxus SSR hands back; the same major version dioxus 0.7 links.
+axum = { version = "0.8", optional = true }
+# A timer that exists in both targets: the panel's poll runs in the browser and
+# on the Pi, and `std::thread::sleep` would stall a wasm worker.
+gloo-timers = { version = "0.3", optional = true, features = ["futures"] }
+# The browser posts a form's own fields so an action never takes the page down.
+# Only the wasm half has a fetch to do it with, so this is a `web` dependency
+# and the Pi's build never compiles it.
+gloo-net = { version = "0.6", optional = true, default-features = false, features = ["http"] }
+# The measure page posts a take's pairs as JSON and reads the route's `Reply`
+# back. serde_json is already linked by dioxus (same lock entry); naming it here
+# only lets the client call it, and the Pi's build never compiles this line.
+serde_json = { version = "1", optional = true }
+# The measurement recorder talks to the browser's own objects. These are the
+# crates dioxus-web already links (same lock entries, so the wasm-bindgen CLI
+# the build script checks is unchanged); naming them here only lets this crate
+# call them. web-sys features are opt-in per type, so the list is the recorder's
+# whole surface and nothing else is compiled in.
+js-sys = { version = "0.3", optional = true }
+wasm-bindgen = { version = "=0.2.130", optional = true }
+wasm-bindgen-futures = { version = "0.4", optional = true }
+web-sys = { version = "0.3", optional = true, features = [
+    "AudioBuffer", "AudioBufferSourceNode", "AudioContext", "AudioDestinationNode",
+    "Blob", "BlobEvent", "BlobPropertyBag", "MediaDevices", "MediaRecorder",
+    "MediaRecorderOptions", "MediaStream", "MediaStreamConstraints",
+    "MediaStreamTrack", "OfflineAudioContext", "RecordingState",
+] }
 
 [profile.release]
 opt-level = "s"
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# The parity tests drive the real router with an in-process request instead of a
+# socket: the page, the action answers and the gate are the ones a browser gets.
+# Target-scoped so the wasm test build never compiles an HTTP client stack.
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+# The fixtures are JSON and are read, not restated: a heading list here that the
+# fixture does not owe the page is the test failing on itself.
+serde_json = "1"

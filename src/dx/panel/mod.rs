@@ -1,0 +1,13 @@
+// One module per page. A panel owns its markup, its drafts and its poll, and
+// reaches the host only through `crate::dx::api` (reads) and `/act/*` (writes).
+
+pub mod audio;
+pub mod bluetooth;
+pub mod browse;
+pub mod calibrate;
+pub mod library;
+pub mod missing;
+pub mod player;
+pub mod queue;
+pub mod system;
+pub mod wifi;
