@@ -252,6 +252,19 @@ Without the plugin the panel hides the controls and `asound.conf` stays the
 plain card pin. State is `/var/lib/pi-dash/tone.conf`; band files are in
 `/var/lib/pi-dash/eq/`.
 
+Reverb (Off / Room / Hall / Cathedral) is the CAPS `PlateX2` plate reverb
+through ALSA's `ladspa` plugin. libasound cannot stack it on the equaliser (the
+equaliser is a LADSPA stage too: a crash, or "Slave PCM not usable"), so while a
+reverb is on it replaces the equaliser: the sound profile and tone trims are
+bypassed, and Off brings them back. The preset is written into `asound.conf`
+(first line `# pi-dash reverb: <preset>`), which redefines the wired chain and,
+loaded after `deploy/alsa-pi-dash-eq.conf`, `pidash_eq:<mac>`. LADSPA controls
+are fixed when a PCM opens and libasound reads its config once per process, so
+picking a preset reopens the delay stage and restarts MPD (its state file
+restores the queue and position, with a gap of a second or two); an AirPlay
+session picks it up when the next one starts. A hand-written `asound.conf` is
+never overwritten.
+
 While a sender session is up, AirPlay owns the outputs: the delay stage lets
 the card go and MPD is stopped, so the A2DP transport is free. When the session
 ends, both go back to MPD. A sink never blocks the router — each keeps at most

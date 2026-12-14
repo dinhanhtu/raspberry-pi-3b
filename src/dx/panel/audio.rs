@@ -33,7 +33,7 @@ use crate::dx::nudge::Nudge;
 use crate::dx::panel::dial::DelayDial;
 use crate::dx::poll;
 use crate::dx::post;
-use crate::dx::read::audio::{Airplay, BtControl, Sink, ToneRead};
+use crate::dx::read::audio::{Airplay, BtControl, ChoiceRead, Sink, ToneRead};
 use crate::dx::read::{AudioRead, Read};
 use crate::dx::routes::Route;
 
@@ -255,43 +255,26 @@ fn Card(
                 }
             }
             if tone.installed {
-                div { class: "spread", style: "margin-top:12px",
-                    span { class: "muted small", "Sound profile" }
+                Choices {
+                    label: "Sound profile",
+                    title: "Shape every output's sound",
+                    action: "/act/audio/profile",
+                    field: "profile",
+                    current: tone.profile.clone(),
+                    options: tone.profiles.clone(),
+                    path: path.clone(),
                 }
-                div { class: "seg", role: "group", "aria-label": "Sound profile",
-                    for profile in tone.profiles.clone() {
-                        if profile.id == tone.profile {
-                            span { key: "{profile.id}", class: "seg-item on", "aria-current": "true", "{profile.label}" }
-                        } else {
-                            form {
-                                key: "{profile.id}",
-                                method: "post",
-                                action: "/act/audio/profile",
-                                input { r#type: "hidden", name: "profile", value: "{profile.id}" }
-                                input { r#type: "hidden", name: "next", value: "{path}" }
-                                button {
-                                    r#type: "submit",
-                                    class: "seg-item",
-                                    title: "Shape every output's sound",
-                                    onclick: {
-                                        let id = profile.id.clone();
-                                        let path = path.clone();
-                                        move |evt: MouseEvent| {
-                                            evt.prevent_default();
-                                            send_fields(
-                                                "/act/audio/profile",
-                                                vec![("profile", id.clone())],
-                                                path.clone(),
-                                                nudge,
-                                                slot,
-                                            );
-                                        }
-                                    },
-                                    "{profile.label}"
-                                }
-                            }
-                        }
-                    }
+                Choices {
+                    label: "Reverb",
+                    title: "Add room to every output; playback restarts for a moment",
+                    action: "/act/audio/reverb",
+                    field: "reverb",
+                    current: tone.reverb.clone(),
+                    options: tone.reverbs.clone(),
+                    path: path.clone(),
+                }
+                if tone.reverb != "off" {
+                    p { class: "muted small", "Reverb replaces the sound profile and tone while it is on." }
                 }
             }
             div { class: "out",
@@ -617,6 +600,57 @@ fn signed(db: i8) -> String {
         format!("+{db}")
     } else {
         db.to_string()
+    }
+}
+
+/// A segmented choice that posts the pick at once: the sound profile, the
+/// reverb. The chosen one is drawn as plain text, the others as submit buttons
+/// that fall back to a form post without the wasm client.
+#[component]
+fn Choices(
+    label: String,
+    title: String,
+    action: &'static str,
+    field: &'static str,
+    current: String,
+    options: Vec<ChoiceRead>,
+    path: String,
+) -> Element {
+    let slot = use_context::<FlashSlot>();
+    let nudge = use_context::<Nudge>();
+    rsx! {
+        div { class: "spread", style: "margin-top:12px",
+            span { class: "muted small", "{label}" }
+        }
+        div { class: "seg", role: "group", "aria-label": "{label}",
+            for option in options {
+                if option.id == current {
+                    span { key: "{option.id}", class: "seg-item on", "aria-current": "true", "{option.label}" }
+                } else {
+                    form {
+                        key: "{option.id}",
+                        method: "post",
+                        action: "{action}",
+                        input { r#type: "hidden", name: "{field}", value: "{option.id}" }
+                        input { r#type: "hidden", name: "next", value: "{path}" }
+                        button {
+                            r#type: "submit",
+                            class: "seg-item",
+                            title: "{title}",
+                            onclick: {
+                                let id = option.id.clone();
+                                let path = path.clone();
+                                move |evt: MouseEvent| {
+                                    evt.prevent_default();
+                                    send_fields(action, vec![(field, id.clone())], path.clone(), nudge, slot);
+                                }
+                            },
+                            "{option.label}"
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1033,11 +1067,11 @@ fn one_of_every_row() -> Read<AudioRead> {
             installed: true,
             profile: "music".to_string(),
             profiles: vec![
-                crate::dx::read::audio::ProfileRead {
+                crate::dx::read::audio::ChoiceRead {
                     id: "music".to_string(),
                     label: "Music".to_string(),
                 },
-                crate::dx::read::audio::ProfileRead {
+                crate::dx::read::audio::ChoiceRead {
                     id: "night".to_string(),
                     label: "Night".to_string(),
                 },
@@ -1052,6 +1086,17 @@ fn one_of_every_row() -> Read<AudioRead> {
                     key: "hoco".to_string(),
                     bass: 3,
                     treble: 0,
+                },
+            ],
+            reverb: "off".to_string(),
+            reverbs: vec![
+                crate::dx::read::audio::ChoiceRead {
+                    id: "off".to_string(),
+                    label: "Off".to_string(),
+                },
+                crate::dx::read::audio::ChoiceRead {
+                    id: "hall".to_string(),
+                    label: "Hall".to_string(),
                 },
             ],
             max_trim: 10,

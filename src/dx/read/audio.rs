@@ -86,9 +86,9 @@ pub struct BtControl {
     pub level: Option<i64>,
 }
 
-/// One sound profile the panel offers.
+/// One choice of a segmented control: a sound profile or a reverb preset.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct ProfileRead {
+pub struct ChoiceRead {
     pub id: String,
     pub label: String,
 }
@@ -107,8 +107,10 @@ pub struct TrimRead {
 pub struct ToneRead {
     pub installed: bool,
     pub profile: String,
-    pub profiles: Vec<ProfileRead>,
+    pub profiles: Vec<ChoiceRead>,
     pub trims: Vec<TrimRead>,
+    pub reverb: String,
+    pub reverbs: Vec<ChoiceRead>,
     /// The largest trim in dB either way: the host's rule, not the client's.
     pub max_trim: i8,
 }
@@ -175,9 +177,17 @@ mod from_host {
                 profile: tone.profile.id().to_string(),
                 profiles: Profile::ALL
                     .into_iter()
-                    .map(|profile| ProfileRead {
+                    .map(|profile| ChoiceRead {
                         id: profile.id().to_string(),
                         label: profile.label().to_string(),
+                    })
+                    .collect(),
+                reverb: tone.reverb.id().to_string(),
+                reverbs: crate::host::reverb::Preset::ALL
+                    .into_iter()
+                    .map(|preset| ChoiceRead {
+                        id: preset.id().to_string(),
+                        label: preset.label().to_string(),
                     })
                     .collect(),
                 trims: tone

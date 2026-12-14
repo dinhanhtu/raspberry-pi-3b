@@ -104,6 +104,14 @@ pub struct ProfileForm {
     pub next: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct ReverbForm {
+    #[serde(default)]
+    pub reverb: Option<String>,
+    #[serde(default)]
+    pub next: Option<String>,
+}
+
 /// One output's bass and/or treble: `output` is `card` or a speaker's label.
 #[derive(Debug, Deserialize)]
 pub struct ToneForm {

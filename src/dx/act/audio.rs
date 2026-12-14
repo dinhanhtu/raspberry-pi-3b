@@ -97,6 +97,17 @@ pub async fn profile(Form(form): Form<forms::ProfileForm>) -> Response {
     reply::flash(&target, "/", outcome)
 }
 
+/// One reverb preset for every output.
+pub async fn reverb(Form(form): Form<forms::ReverbForm>) -> Response {
+    let target = reply::target(form.next.as_deref(), "/");
+    let preset = match rules::reverb(form.reverb.as_deref()) {
+        Ok(preset) => preset,
+        Err(err) => return reply::flash(&target, "/", Err(err)),
+    };
+    let outcome = reply::blocking(move || crate::host::reverb::set(preset)).await;
+    reply::flash(&target, "/", outcome)
+}
+
 /// One output's bass and treble, on top of the profile.
 pub async fn trim(Form(form): Form<forms::ToneForm>) -> Response {
     let target = reply::target(form.next.as_deref(), "/");

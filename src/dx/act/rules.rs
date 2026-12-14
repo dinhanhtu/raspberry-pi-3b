@@ -50,6 +50,11 @@ pub mod audio {
         Profile::from_id(id).ok_or_else(|| format!("no profile named {id:?}"))
     }
 
+    pub fn reverb(value: Option<&str>) -> Result<crate::host::reverb::Preset, String> {
+        let id = value.ok_or_else(|| "no reverb chosen".to_string())?;
+        crate::host::reverb::Preset::from_id(id).ok_or_else(|| format!("no reverb named {id:?}"))
+    }
+
     /// An output's tone: which output, and either or both trims, in range.
     pub fn tone(
         output: Option<&str>,
