@@ -19,7 +19,10 @@ topcoat = ["dep:topcoat", "host"]
 # The port. The client half is built for wasm32 with `web`, the server half for
 # the Pi with `server`; both link the same `#[server]` functions and components.
 dioxus = ["dep:dioxus"]
-web = ["dioxus", "dioxus/web", "dep:gloo-timers", "dep:gloo-net"]
+web = [
+    "dioxus", "dioxus/web", "dep:gloo-timers", "dep:gloo-net",
+    "dep:js-sys", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:web-sys",
+]
 server = ["dioxus", "dioxus/server", "host", "dep:axum"]
 # What the Pi-side binary needs whatever draws the pages. rusqlite and libc are
 # host-only: a wasm client has no filesystem index and no statvfs.
@@ -45,6 +48,20 @@ gloo-timers = { version = "0.3", optional = true, features = ["futures"] }
 # Only the wasm half has a fetch to do it with, so this is a `web` dependency
 # and the Pi's build never compiles it.
 gloo-net = { version = "0.6", optional = true, default-features = false, features = ["http"] }
+# The measurement recorder talks to the browser's own objects. These are the
+# crates dioxus-web already links (same lock entries, so the wasm-bindgen CLI
+# the build script checks is unchanged); naming them here only lets this crate
+# call them. web-sys features are opt-in per type, so the list is the recorder's
+# whole surface and nothing else is compiled in.
+js-sys = { version = "0.3", optional = true }
+wasm-bindgen = { version = "=0.2.130", optional = true }
+wasm-bindgen-futures = { version = "0.4", optional = true }
+web-sys = { version = "0.3", optional = true, features = [
+    "AudioBuffer", "AudioBufferSourceNode", "AudioContext", "AudioDestinationNode",
+    "Blob", "BlobEvent", "BlobPropertyBag", "MediaDevices", "MediaRecorder",
+    "MediaRecorderOptions", "MediaStream", "MediaStreamConstraints",
+    "MediaStreamTrack", "OfflineAudioContext", "RecordingState",
+] }
 
 [profile.release]
 opt-level = "s"

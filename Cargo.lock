@@ -2582,6 +2582,7 @@ dependencies = [
  "gloo-net",
  "gloo-timers",
  "http-body-util",
+ "js-sys",
  "libc",
  "rusqlite",
  "serde",
@@ -2589,6 +2590,9 @@ dependencies = [
  "tokio",
  "topcoat",
  "tower",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
 ]
 
 [[package]]

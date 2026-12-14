@@ -22,6 +22,7 @@ pub mod panel;
 pub mod poll;
 pub mod post;
 pub mod read;
+pub mod recorder;
 pub mod routes;
 pub mod shell;
 pub mod timer;
