@@ -105,17 +105,14 @@ pub async fn panel_audio() -> Result<Read<AudioRead>, ServerFnError> {
         airplay::status(),
         sinks::all(),
         outputs,
+        audio::bt_controls().await,
     )))
 }
 
-/// The adapter, its known devices, and the live volume of each speaker that is
-/// playing right now.
+/// The adapter and its known devices.
 #[server]
 pub async fn panel_bluetooth() -> Result<Read<BluetoothRead>, ServerFnError> {
-    Ok(Read::ok(BluetoothRead::new(
-        bluetooth::status().await,
-        audio::bt_controls().await,
-    )))
+    Ok(Read::ok(BluetoothRead::new(bluetooth::status().await)))
 }
 
 /// The link, and what the last scan found. A scan drops the link it would be

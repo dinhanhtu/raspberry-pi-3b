@@ -94,6 +94,7 @@ impl AudioRead {
         airplay: crate::host::airplay::Status,
         sinks: Vec<crate::host::sinks::SinkShape>,
         outputs: Vec<crate::mpd::client::MpdOutput>,
+        levels: Vec<crate::host::audio::BtControl>,
     ) -> AudioRead {
         AudioRead {
             status: Audio::from(status),
@@ -106,6 +107,7 @@ impl AudioRead {
             // the same constant, and a client that guessed would offer a
             // number the action refuses.
             max_delay_ms: crate::host::shape::MAX_DELAY_MS,
+            levels: levels.into_iter().map(BtControl::from).collect(),
         }
     }
 }

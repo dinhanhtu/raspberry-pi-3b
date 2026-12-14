@@ -1,5 +1,6 @@
-// The audio panel: the card the player's sound leaves by, the wired stage that
-// levels and delays it, and every speaker the router can reach.
+// The audio panel: every output the player's sound leaves by - the wired
+// headphone/DAC card and each Bluetooth speaker - with its volume and its delay
+// together in one block, so one tab sets both.
 //
 // The markup is the one the deployed dashboard showed - the same card, the
 // same headings, the same seven forms carrying the same field names - so a
@@ -32,7 +33,7 @@ use crate::dx::nudge::Nudge;
 use crate::dx::panel::dial::DelayDial;
 use crate::dx::poll;
 use crate::dx::post;
-use crate::dx::read::audio::{Airplay, Sink};
+use crate::dx::read::audio::{Airplay, BtControl, Sink};
 use crate::dx::read::{AudioRead, Read};
 use crate::dx::routes::Route;
 
@@ -49,6 +50,19 @@ pub fn Audio() -> Element {
     // One draft per speaker, keyed by the label the panel shows. A speaker the
     // router has never listed gets its row's draft on the answer that lists it.
     let mut delays = use_signal(BTreeMap::<String, Draft<i64>>::new);
+    // One draft per Bluetooth speaker's own (AVRCP) volume, keyed by the
+    // control's name; a speaker whose link is shut has no control and no row.
+    let mut bt_levels = use_signal(|| {
+        boot.levels
+            .iter()
+            .map(|control| {
+                (
+                    control.name.clone(),
+                    Draft::new(control.level.unwrap_or(100)),
+                )
+            })
+            .collect::<BTreeMap<String, Draft<i64>>>()
+    });
 
     // Every answer feeds the controls, and only the ones nobody is editing
     // move: `heard` is the rule, and this is the one place it is applied.
@@ -57,6 +71,17 @@ pub fn Audio() -> Element {
             level.with_mut(|draft| draft.heard(read.value.status.level.unwrap_or(-1)));
             stage_level.with_mut(|draft| draft.heard(i64::from(read.value.stage.stage.level)));
             stage_delay.with_mut(|draft| draft.heard(i64::from(read.value.stage.stage.delay_ms)));
+            bt_levels.with_mut(|map| {
+                for control in &read.value.levels {
+                    let value = control.level.unwrap_or(100);
+                    match map.get_mut(&control.name) {
+                        Some(draft) => draft.heard(value),
+                        None => {
+                            map.insert(control.name.clone(), Draft::new(value));
+                        }
+                    }
+                }
+            });
             delays.with_mut(|map| {
                 for sink in &read.value.sinks {
                     match map.get_mut(&sink.label) {
@@ -79,7 +104,7 @@ pub fn Audio() -> Element {
                 }
             },
             Some(read) => rsx! {
-                Card { read, level, stage_level, stage_delay, delays, path }
+                Card { read, level, stage_level, stage_delay, delays, bt_levels, path }
             },
         }
     }
@@ -93,6 +118,7 @@ fn Card(
     stage_level: Signal<Draft<i64>>,
     stage_delay: Signal<Draft<i64>>,
     delays: Signal<BTreeMap<String, Draft<i64>>>,
+    bt_levels: Signal<BTreeMap<String, Draft<i64>>>,
     path: String,
 ) -> Element {
     let slot = use_context::<FlashSlot>();
@@ -105,6 +131,7 @@ fn Card(
         sinks,
         outputs,
         max_delay_ms,
+        levels: controls,
     } = read.value;
 
     let default_card = status.default_card;
@@ -113,12 +140,9 @@ fn Card(
         .and_then(|index| cards.iter().find(|card| card.index == index))
         .map(|card| card.name.clone())
         .unwrap_or_else(|| "none detected".to_string());
-    let card_level = status.level.unwrap_or(-1);
     let muted = status.muted.unwrap_or(false);
-    let percent = card_level.clamp(0, 100) as f64;
     let mute_target = if muted { "0" } else { "1" };
     let mute_label = if muted { "Unmute" } else { "Mute" };
-    let meter_tone = if muted { "bad" } else { "" };
     let level_value = *level.cloned().show();
     let stage_level_value = *stage_level.cloned().show();
 
@@ -230,111 +254,99 @@ fn Card(
                     }
                 }
             }
-            if status.control.is_none() {
-                p { class: "empty", "No playback control on the active card — use the MPD volume above." }
-            } else {
-                div { style: "margin-top:12px",
-                    div { class: "bar {meter_tone}",
-                        i { style: "width:{percent:.1}%" }
+            div { class: "out",
+                div { class: "spread",
+                    span { class: "out-name", "Headphones / DAC" }
+                    span { class: "badge {stage_tone}", title: "The delay stage's own player", "{stage_state}" }
+                }
+                if status.control.is_none() {
+                    p { class: "empty", "No playback control on the active card — use the MPD volume above." }
+                } else {
+                    form {
+                        method: "post",
+                        action: "/act/audio/volume",
+                        class: "row",
+                        onsubmit: send_card_level,
+                        span { class: "lbl", "Volume" }
+                        Pair {
+                            value: level_value,
+                            max: 100,
+                            name: "level",
+                            on_input: move |value: i64| level.with_mut(|draft| draft.edited(value)),
+                            on_settle: {
+                                let path = path.clone();
+                                move |_: i64| {
+                                    send_number("/act/audio/volume", "level", level, path.clone(), nudge, slot)
+                                }
+                            },
+                        }
+                        input { r#type: "hidden", name: "next", value: "{path}" }
                     }
-                    div { class: "times",
-                        span { class: "mono",
-                            if muted {
-                                "muted"
-                            } else {
-                                "{card_level}%"
+                    div { class: "spread",
+                        span { class: "muted small", "{status.control.clone().unwrap_or_default()}" }
+                        form { method: "post", action: "/act/audio/mute", class: "row",
+                            input { r#type: "hidden", name: "muted", value: "{mute_target}" }
+                            input { r#type: "hidden", name: "next", value: "{path}" }
+                            button {
+                                r#type: "submit",
+                                class: "tiny",
+                                onclick: {
+                                    let muted = mute_target.to_string();
+                                    let path = path.clone();
+                                    move |evt: MouseEvent| {
+                                        evt.prevent_default();
+                                        send_fields(
+                                            "/act/audio/mute",
+                                            vec![("muted", muted.clone())],
+                                            path.clone(),
+                                            nudge,
+                                            slot,
+                                        );
+                                    }
+                                },
+                                "{mute_label}"
                             }
                         }
-                        span { class: "muted small", "{status.control.clone().unwrap_or_default()}" }
                     }
                 }
-                form {
-                    method: "post",
-                    action: "/act/audio/volume",
-                    class: "row",
-                    style: "margin-top:8px",
-                    onsubmit: send_card_level,
+                form { method: "post", action: "/act/audio/level", class: "row", onsubmit: send_stage_level,
+                    span { class: "lbl", "Stage level" }
                     Pair {
-                        value: level_value,
+                        value: stage_level_value,
                         max: 100,
                         name: "level",
-                        on_input: move |value: i64| level.with_mut(|draft| draft.edited(value)),
+                        on_input: move |value: i64| stage_level.with_mut(|draft| draft.edited(value)),
                         on_settle: {
                             let path = path.clone();
                             move |_: i64| {
-                                send_number("/act/audio/volume", "level", level, path.clone(), nudge, slot)
+                                send_number("/act/audio/level", "level", stage_level, path.clone(), nudge, slot)
                             }
                         },
                     }
                     input { r#type: "hidden", name: "next", value: "{path}" }
                 }
-                form { method: "post", action: "/act/audio/mute", class: "row",
-                    input { r#type: "hidden", name: "muted", value: "{mute_target}" }
-                    input { r#type: "hidden", name: "next", value: "{path}" }
-                    button {
-                        r#type: "submit",
-                        class: "tiny",
-                        onclick: {
-                            let muted = mute_target.to_string();
+                form { method: "post", action: "/act/audio/delay", class: "row", onsubmit: send_stage_delay,
+                    DelayDial {
+                        value: stage_delay_value,
+                        max: max_delay_ms,
+                        name: "delay_ms",
+                        on_input: move |value: i64| stage_delay.with_mut(|draft| draft.edited(value)),
+                        on_settle: {
                             let path = path.clone();
-                            move |evt: MouseEvent| {
-                                evt.prevent_default();
-                                send_fields(
-                                    "/act/audio/mute",
-                                    vec![("muted", muted.clone())],
-                                    path.clone(),
-                                    nudge,
-                                    slot,
-                                );
+                            move |_: i64| {
+                                send_number("/act/audio/delay", "delay_ms", stage_delay, path.clone(), nudge, slot)
                             }
                         },
-                        "{mute_label}"
                     }
+                    input { r#type: "hidden", name: "next", value: "{path}" }
                 }
-            }
-            div { class: "spread", style: "margin-top:16px",
-                span { class: "muted small", "Delay stage" }
-                span { class: "badge {stage_tone}", "{stage_state}" }
-            }
-            p { class: "muted small",
-                "The player's card output runs through this stage: it sets that output's own level and holds it back so the wired speakers can be lined up with a Bluetooth one (that speaker reaches you about a second late)."
-            }
-            form { method: "post", action: "/act/audio/level", class: "row", onsubmit: send_stage_level,
-                Pair {
-                    value: stage_level_value,
-                    max: 100,
-                    name: "level",
-                    on_input: move |value: i64| stage_level.with_mut(|draft| draft.edited(value)),
-                    on_settle: {
-                        let path = path.clone();
-                        move |_: i64| {
-                            send_number("/act/audio/level", "level", stage_level, path.clone(), nudge, slot)
-                        }
-                    },
+                if !stage_error.is_empty() {
+                    p { class: "muted small", "{stage_error}" }
                 }
-                span { class: "muted small", "%" }
-                input { r#type: "hidden", name: "next", value: "{path}" }
-            }
-            form { method: "post", action: "/act/audio/delay", class: "row", onsubmit: send_stage_delay,
-                DelayDial {
-                    value: stage_delay_value,
-                    max: max_delay_ms,
-                    name: "delay_ms",
-                    on_input: move |value: i64| stage_delay.with_mut(|draft| draft.edited(value)),
-                    on_settle: {
-                        let path = path.clone();
-                        move |_: i64| {
-                            send_number("/act/audio/delay", "delay_ms", stage_delay, path.clone(), nudge, slot)
-                        }
-                    },
+                p { class: "muted small",
+                    "The stage sets this output's own level and holds it back, so the wired speakers can be lined up with a Bluetooth one (about a second late). "
+                    a { href: "/calibrate", "Measure the delays with the phone" }
                 }
-                input { r#type: "hidden", name: "next", value: "{path}" }
-            }
-            if !stage_error.is_empty() {
-                p { class: "muted small", "{stage_error}" }
-            }
-            p { class: "muted small",
-                a { href: "/calibrate", "Measure these delays with the phone" }
             }
             div { class: "spread", style: "margin-top:16px",
                 span { class: "muted small", "AirPlay" }
@@ -349,6 +361,10 @@ fn Card(
             for link in &airplay.bt {
                 SinkRow {
                     key: "{link.label}",
+                    volume: controls
+                        .iter()
+                        .find(|control| speaks_for(&control.name, &link.label))
+                        .map(|control| volume_row(control, &bt_levels, &path, nudge, slot)),
                     label: link.label.clone(),
                     live: link.live,
                     // The row's own draft, so a poll that lands while the
@@ -420,11 +436,25 @@ fn Card(
                     },
                 }
             }
+            // A speaker that is playing but is not one the router lists has a
+            // volume and no delay of its own.
+            for control in controls
+                .iter()
+                .filter(|control| !airplay.bt.iter().any(|link| speaks_for(&control.name, &link.label)))
+            {
+                div { key: "{control.name}", class: "out",
+                    div { class: "spread",
+                        span { class: "out-name", "{control.name}" }
+                        span { class: "badge good", "playing" }
+                    }
+                    {volume_row(control, &bt_levels, &path, nudge, slot)}
+                }
+            }
             if !outputs.is_empty() {
                 div { class: "spread", style: "margin-top:16px",
                     span { class: "muted small", "Player outputs" }
-                    span { class: "muted small", "every speaker the player can reach" }
                 }
+                p { class: "muted small", "Every speaker the player can reach." }
                 for output in outputs {
                     div { key: "{output.name}", class: "row",
                         span { class: "mono small", "{output.name}" }
@@ -484,26 +514,34 @@ fn SinkRow(
     on_toggle: EventHandler<()>,
     on_input: EventHandler<i64>,
     on_delay: EventHandler<i64>,
+    volume: Option<Element>,
 ) -> Element {
     let tone = if live { "good" } else { "" };
     let target = if enabled { "0" } else { "1" };
     let toggle = if enabled { "Off" } else { "On" };
     rsx! {
-        div { class: "row", style: "margin-top:8px",
-            span { class: "badge {tone}", "{label}" }
-            form { method: "post", action: "/act/audio/sink",
-                input { r#type: "hidden", name: "label", value: "{label}" }
-                input { r#type: "hidden", name: "enabled", value: "{target}" }
-                input { r#type: "hidden", name: "next", value: "{path}" }
-                button {
-                    r#type: "submit",
-                    class: "tiny",
-                    onclick: move |evt: MouseEvent| {
-                        evt.prevent_default();
-                        on_toggle.call(());
-                    },
-                    "{toggle}"
+        div { class: "out",
+            div { class: "spread",
+                span { class: "badge {tone}", "{label}" }
+                form { method: "post", action: "/act/audio/sink",
+                    input { r#type: "hidden", name: "label", value: "{label}" }
+                    input { r#type: "hidden", name: "enabled", value: "{target}" }
+                    input { r#type: "hidden", name: "next", value: "{path}" }
+                    button {
+                        r#type: "submit",
+                        class: "tiny",
+                        onclick: move |evt: MouseEvent| {
+                            evt.prevent_default();
+                            on_toggle.call(());
+                        },
+                        "{toggle}"
+                    }
                 }
+            }
+            if let Some(volume) = volume {
+                {volume}
+            } else {
+                p { class: "muted small", "Volume appears here while the speaker is playing." }
             }
             form {
                 method: "post",
@@ -525,6 +563,111 @@ fn SinkRow(
             }
         }
     }
+}
+
+/// Whether a Bluetooth volume control belongs to a router sink: the control is
+/// named after the device ("HOCO HC35 A2DP") and the sink after the alias
+/// the router was given ("HOCO"), so the alias is found inside the name.
+fn speaks_for(control: &str, label: &str) -> bool {
+    let (control, label) = (control.to_lowercase(), label.to_lowercase());
+    !label.is_empty() && (control.contains(&label) || label.contains(&control))
+}
+
+/// One speaker's volume: a slider that goes out once the reader rests, kept
+/// as a draft because the speaker's own level is what a poll would otherwise
+/// pull back under the finger.
+fn volume_row(
+    control: &BtControl,
+    levels: &Signal<BTreeMap<String, Draft<i64>>>,
+    path: &str,
+    nudge: Nudge,
+    slot: FlashSlot,
+) -> Element {
+    let mut levels = *levels;
+    let name = control.name.clone();
+    let level = levels
+        .read()
+        .get(&name)
+        .map(|draft| *draft.show())
+        .unwrap_or(control.level.unwrap_or(100));
+    let path = path.to_string();
+    rsx! {
+        form {
+            key: "{name}",
+            method: "post",
+            action: "/act/bluetooth/volume",
+            class: "row",
+            onsubmit: {
+                let name = name.clone();
+                let path = path.clone();
+                move |evt: FormEvent| {
+                    evt.prevent_default();
+                    send_speaker_level(name.clone(), level, levels, path.clone(), nudge, slot);
+                }
+            },
+            span { class: "lbl", "Volume" }
+            Pair {
+                value: level,
+                max: 100,
+                name: "level",
+                on_input: {
+                    let name = name.clone();
+                    move |value: i64| {
+                        levels.with_mut(|map| match map.get_mut(&name) {
+                            Some(draft) => draft.edited(value),
+                            None => {
+                                let mut draft = Draft::new(value);
+                                draft.edited(value);
+                                map.insert(name.clone(), draft);
+                            }
+                        });
+                    }
+                },
+                on_settle: {
+                    let name = name.clone();
+                    let path = path.clone();
+                    move |value: i64| {
+                        send_speaker_level(name.clone(), value, levels, path.clone(), nudge, slot)
+                    }
+                },
+            }
+            input { r#type: "hidden", name: "control", value: "{name}" }
+            input { r#type: "hidden", name: "next", value: "{path}" }
+        }
+    }
+}
+
+/// Send one speaker's level, and hand a refusal back to what the speaker holds.
+fn send_speaker_level(
+    control: String,
+    value: i64,
+    mut levels: Signal<BTreeMap<String, Draft<i64>>>,
+    path: String,
+    nudge: Nudge,
+    slot: FlashSlot,
+) {
+    spawn(async move {
+        let outcome = post::act(
+            "/act/bluetooth/volume",
+            &[
+                ("control", control.clone()),
+                ("level", value.to_string()),
+                ("next", path),
+            ],
+        )
+        .await;
+        let good = outcome.good();
+        levels.with_mut(|map| {
+            if let Some(draft) = map.get_mut(&control) {
+                if good {
+                    draft.submitted(value);
+                } else {
+                    draft.rejected();
+                }
+            }
+        });
+        settle(outcome, nudge, slot);
+    });
 }
 
 /// A number and its slider: one draft, so dragging moves the number and typing
@@ -770,6 +913,16 @@ fn one_of_every_row() -> Read<AudioRead> {
             },
         ],
         max_delay_ms: 3000,
+        levels: vec![
+            crate::dx::read::audio::BtControl {
+                name: "hoco HC3 A2DP".to_string(),
+                level: Some(80),
+            },
+            crate::dx::read::audio::BtControl {
+                name: "Unlisted speaker".to_string(),
+                level: None,
+            },
+        ],
     })
 }
 
@@ -789,10 +942,21 @@ fn Harness(read: Read<AudioRead>) -> Element {
             .map(|sink| (sink.label.clone(), Draft::new(i64::from(sink.delay_ms))))
             .collect::<BTreeMap<String, Draft<i64>>>()
     });
+    let bt_levels = use_signal(|| {
+        boot.levels
+            .iter()
+            .map(|control| {
+                (
+                    control.name.clone(),
+                    Draft::new(control.level.unwrap_or(100)),
+                )
+            })
+            .collect::<BTreeMap<String, Draft<i64>>>()
+    });
     FlashSlot::provide(crate::format::Flash::default());
     Nudge::provide();
     rsx! {
-        Card { read, level, stage_level, stage_delay, delays, path: "/".to_string() }
+        Card { read, level, stage_level, stage_delay, delays, bt_levels, path: "/".to_string() }
     }
 }
 
@@ -806,6 +970,16 @@ mod tests {
             label: label.to_string(),
             live,
         }
+    }
+
+    /// A control is named after the device and a sink after the router's alias,
+    /// so the match is the alias found inside the name, whatever its case.
+    #[test]
+    fn a_volume_control_is_matched_to_its_sink_by_the_alias() {
+        assert!(speaks_for("HOCO HC35 A2DP", "hoco"));
+        assert!(speaks_for("Fosi Audio BT30D A2DP", "FOSI"));
+        assert!(!speaks_for("HOCO HC35 A2DP", "fosi"));
+        assert!(!speaks_for("HOCO HC35 A2DP", ""));
     }
 
     /// The sentence is assembled from counts of one, two and more, which is

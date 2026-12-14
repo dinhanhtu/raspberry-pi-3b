@@ -1,8 +1,8 @@
 // The player page: the port's proof.
 //
-// The reference's `/` (`src/app/index.rs`) is the same four blocks in the same
-// order - the player card, the queue, the audio cards, and the queue-from-the-
-// library form - so this file composes them in that order.
+// The four blocks of the reference's `/` (`src/app/index.rs`): the player card,
+// the queue, the queue-from-the-library form and the audio cards. The form sits
+// right under the queue it adds to, and the long audio card comes last.
 pub mod controls;
 pub mod now;
 
@@ -16,7 +16,7 @@ pub fn Player() -> Element {
     rsx! {
         now::NowPlaying {}
         Queue {}
-        Audio {}
         FromLibrary {}
+        Audio {}
     }
 }

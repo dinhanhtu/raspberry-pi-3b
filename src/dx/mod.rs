@@ -53,9 +53,29 @@ pub mod table {
 /// its handlers in one place.
 #[component]
 pub fn App() -> Element {
+    // A page reached through another app's proxy (em-pi serves this one under
+    // `/pi`) has that prefix in its address, and the router must strip it to
+    // find the route; the proxy says so in `window.__pi_dash_base`.
+    #[cfg(feature = "web")]
+    use_hook(|| {
+        if let Some(prefix) = served_under() {
+            dioxus::history::provide_history_context(std::rc::Rc::new(
+                dioxus::web::WebHistory::new(Some(prefix), true),
+            ));
+        }
+    });
     rsx! {
         Router::<routes::Route> {}
     }
+}
+
+/// The path prefix a proxy put in front of this app, if any.
+#[cfg(feature = "web")]
+fn served_under() -> Option<String> {
+    js_sys::Reflect::get(&js_sys::global(), &"__pi_dash_base".into())
+        .ok()?
+        .as_string()
+        .filter(|prefix| prefix.starts_with('/') && prefix.len() > 1)
 }
 
 /// Entry point for both targets; `launch` hydrates in the wasm build.

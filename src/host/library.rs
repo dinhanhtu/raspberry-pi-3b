@@ -233,16 +233,13 @@ pub fn music_dir_entries(dir: &Path, limit: usize) -> Vec<(String, u64)> {
             entries
                 .flatten()
                 .filter_map(|entry| {
-                    let meta = entry.metadata().ok()?;
                     let name = entry.file_name().to_string_lossy().into_owned();
-                    if name.starts_with('.') {
+                    // Folders only: the chips link into the browser, which a
+                    // loose file cannot be opened in.
+                    if name.starts_with('.') || !entry.metadata().ok()?.is_dir() {
                         return None;
                     }
-                    if meta.is_dir() {
-                        Some((name.clone(), count_audio(&entry.path())))
-                    } else {
-                        Some((name, meta.len()))
-                    }
+                    Some((name.clone(), count_audio(&entry.path())))
                 })
                 .collect()
         })
@@ -306,8 +303,8 @@ mod tests {
         let counts: Vec<(String, u64)> = entries;
         assert_eq!(
             counts,
-            vec![("Album".to_string(), 2), ("loose.wav".to_string(), 1)],
-            "a folder counts its audio files recursively; a loose file keeps its size"
+            vec![("Album".to_string(), 2)],
+            "a folder counts its audio files recursively; a loose file is not a folder"
         );
     }
     #[test]

@@ -140,12 +140,15 @@ pub struct AudioRead {
     /// The longest delay a control may ask for, so the sliders' max is the
     /// host's rule rather than a number the client made up.
     pub max_delay_ms: u32,
+    /// The volume of every Bluetooth speaker whose link is open: the level
+    /// sits beside that speaker's delay, so the Bluetooth page only manages
+    /// connections.
+    pub levels: Vec<audio::BtControl>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BluetoothRead {
     pub status: BluetoothStatus,
-    pub levels: Vec<audio::BtControl>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]

@@ -38,7 +38,7 @@
     --warn: light-dark(#9a6700, #f5a524);
     --bad: light-dark(#cf222e, #ff6b6b);
     --radius: 20px;
-    --gap: 12px;
+    --gap: 8px;
     --nav-h: 60px;
     --safe-bottom: env(safe-area-inset-bottom, 0px);
     --glass-blur: blur(16px) saturate(1.35);
@@ -183,7 +183,7 @@ main {
     .shell { display: grid; grid-template-columns: 232px minmax(0, 1fr); }
     .sidebar { display: flex; }
     .tabbar { display: none; }
-    main { padding: 26px; padding-bottom: 26px; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
+    main { gap: 12px; padding: 26px; padding-bottom: 26px; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
     main > .full { grid-column: 1 / -1; }
 }
 
@@ -389,7 +389,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .muted { color: var(--muted); }
 .small { font-size: 12px; }
 .mono { font-variant-numeric: tabular-nums; }
-.empty { color: var(--muted); font-size: 13px; padding: 6px 0; }
+.empty { color: var(--muted); font-size: 13px; padding: 2px 0; margin: 0; }
 .crumbs { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
 .crumbs a { color: var(--muted); }
 .crumbs a:hover { color: var(--text); }
@@ -400,3 +400,22 @@ tbody tr:last-child td { border-bottom: 0; }
 @media (prefers-reduced-motion: reduce) {
     * { transition: none !important; animation: none !important; }
 }
+
+/* One output - the headphone/DAC card or a Bluetooth speaker - with its
+   volume and its delay in a single block. */
+.out { margin-top: 12px; padding: 12px; display: grid; gap: 10px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface-2); }
+.out > * { min-width: 0; }
+.out p { margin: 0; }
+.out-name { font-weight: 650; font-size: 14px; }
+.lbl { flex: 0 0 4.6rem; font-size: 12px; color: var(--muted); }
+.out .row > input[type="range"] { flex-basis: 4rem; }
+.out input[type="number"].num { width: 4.6em; }
+/* The dial beside its fine steps rather than above them, so each output stays short. */
+.out .dial-wrap { grid-template-columns: auto minmax(0, 1fr); align-items: center; justify-items: center; column-gap: 16px; }
+.out .dial-steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; gap: 6px; }
+.out .dial-steps button { min-width: 0; }
+.out .dial-steps .num { grid-column: 1 / -1; width: 100%; }
+
+/* A card's own controls on one line: the action first, its options after. */
+.toolbar { justify-content: space-between; }
+.toolbar select { width: auto; min-height: 36px; padding: 0 12px; }

@@ -1,10 +1,6 @@
-// The Bluetooth panel's wire shapes: the adapter, its known devices, and the
-// volume of every speaker that is playing.
+// The Bluetooth panel's wire shapes: the adapter and its known devices.
 
 use super::BluetoothRead;
-
-#[cfg(feature = "server")]
-use super::audio::BtControl;
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Controller {
@@ -32,13 +28,9 @@ pub struct BluetoothStatus {
 
 impl BluetoothRead {
     #[cfg(feature = "server")]
-    pub fn new(
-        status: crate::host::bluetooth::BtStatus,
-        levels: Vec<crate::host::audio::BtControl>,
-    ) -> BluetoothRead {
+    pub fn new(status: crate::host::bluetooth::BtStatus) -> BluetoothRead {
         BluetoothRead {
             status: BluetoothStatus::from(status),
-            levels: levels.into_iter().map(BtControl::from).collect(),
         }
     }
 }

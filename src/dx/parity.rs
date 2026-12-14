@@ -338,6 +338,13 @@ const SHELL_LINKS: [&str; 6] = ["/", "/library", "/browse", "/bluetooth", "/wifi
 const BLUETOOTH_FORMS: [&str; 2] = ["/act/bluetooth/power", "/act/bluetooth/scan"];
 const BLUETOOTH_FIELDS: [&str; 3] = ["next", "on", "seconds"];
 
+/// What the capture's Bluetooth page posted that now lives in the audio panel:
+/// a speaker's level sits beside that speaker's delay, and the Bluetooth page
+/// only manages connections. The capture's two gates below honour the move in
+/// both directions, so the form is neither lost nor left in two places.
+const SPEAKER_LEVEL_FORM: &str = "/act/bluetooth/volume";
+const SPEAKER_LEVEL_FIELDS: [&str; 2] = ["control", "level"];
+
 /// The Wi-Fi page's own controls. Only the scan is listed: the disconnect form
 /// is drawn when the host is connected, and the join form when a scan has
 /// listed a network, so both are gated by the render test below instead.
@@ -560,16 +567,22 @@ fn the_bluetooth_panel_posts_the_forms_the_capture_recorded() {
     let actions: BTreeSet<String> = forms
         .iter()
         .filter_map(|form| form["action"].as_str().map(str::to_string))
+        .filter(|action| action != SPEAKER_LEVEL_FORM)
         .collect();
     let fields: BTreeSet<String> = value["fields"]
         .as_array()
         .expect("the fields")
         .iter()
         .filter_map(|field| field["name"].as_str().map(str::to_string))
+        .filter(|field| !SPEAKER_LEVEL_FIELDS.contains(&field.as_str()))
         .collect();
     assert!(!actions.is_empty(), "the capture's page had no forms");
 
     let body = crate::dx::panel::bluetooth::rendered_panel();
+    assert!(
+        !body.contains(SPEAKER_LEVEL_FORM),
+        "the Bluetooth page still carries a speaker level; it belongs to the audio panel"
+    );
 
     for action in &actions {
         assert!(
@@ -991,10 +1004,12 @@ fn the_audio_panel_posts_the_forms_the_capture_recorded() {
     let value = fixture("root");
     let fragment = &value["live_fragments"]["/frag/audio?next=%2F"];
     let forms = fragment["forms"].as_array().expect("the panel's forms");
-    let actions: BTreeSet<String> = forms
+    let mut actions: BTreeSet<String> = forms
         .iter()
         .filter_map(|form| form["action"].as_str().map(str::to_string))
         .collect();
+    // The speaker's level moved here from the Bluetooth page.
+    actions.insert(SPEAKER_LEVEL_FORM.to_string());
     let fields: BTreeSet<String> = fragment["fields"]
         .as_array()
         .expect("the panel's fields")
@@ -1004,6 +1019,12 @@ fn the_audio_panel_posts_the_forms_the_capture_recorded() {
     assert!(!actions.is_empty(), "the capture's panel had no forms");
 
     let body = crate::dx::panel::audio::rendered_panel();
+    for field in SPEAKER_LEVEL_FIELDS {
+        assert!(
+            body.contains(&format!(r#"name="{field}""#)),
+            "the audio panel's speaker level sends no {field} field"
+        );
+    }
 
     for action in &actions {
         assert!(
