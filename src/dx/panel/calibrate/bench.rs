@@ -26,6 +26,7 @@ pub struct Stream {
     pub label: String,
     pub epoch: u32,
     pub recording: Option<Recording>,
+    pub mic_error: Option<String>,
 }
 
 /// One line of the results table.
@@ -51,6 +52,9 @@ pub struct Bench {
     pub can_apply: Signal<bool>,
     /// The microphone of a chirp stream, held until the next tap.
     pub mic: Signal<Option<Recording>>,
+    /// Why the microphone would not open for the stream in flight, so the stop
+    /// can still say it once the stream's own log lines have replaced it.
+    pub mic_error: Signal<Option<String>>,
     /// Bumped by Start over: a step that wakes up under a newer epoch belongs to
     /// a run that no longer exists and says nothing.
     pub epoch: Signal<u32>,
@@ -71,6 +75,7 @@ impl Bench {
             open: use_signal(|| false),
             can_apply: use_signal(|| false),
             mic: use_signal(|| None),
+            mic_error: use_signal(|| None),
             epoch: use_signal(|| 0),
             picks: use_signal(|| 0),
         }
@@ -134,6 +139,7 @@ impl Bench {
             label,
             epoch: self.epoch(),
             recording: self.mic.write().take(),
+            mic_error: self.mic_error.write().take(),
         })
     }
 

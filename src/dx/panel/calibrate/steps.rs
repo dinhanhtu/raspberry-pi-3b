@@ -287,10 +287,15 @@ async fn start_chirps(bench: Bench, label: &str) -> Result<(), String> {
     .await?;
     // No microphone is not a failure here: the chirps still play, and a
     // recorder app can record them.
+    let mut mic_error = bench.mic_error;
     let recording = match mic::open().await {
-        Ok(recording) => Some(recording),
+        Ok(recording) => {
+            mic_error.set(None);
+            Some(recording)
+        }
         Err(fault) => {
             bench.say(fault.to_string());
+            mic_error.set(Some(fault.to_string()));
             None
         }
     };
@@ -325,8 +330,9 @@ pub async fn stop_chirps(bench: Bench, stream: Stream, max_delay_ms: u32) {
         label,
         epoch,
         recording,
+        mic_error,
     } = stream;
-    let outcome = finish_chirps(bench, epoch, &label, recording, max_delay_ms).await;
+    let outcome = finish_chirps(bench, epoch, &label, recording, mic_error, max_delay_ms).await;
     if !bench.current(epoch) {
         return;
     }
@@ -341,6 +347,7 @@ async fn finish_chirps(
     epoch: u32,
     label: &str,
     recording: Option<mic::Recording>,
+    mic_error: Option<String>,
     max_delay_ms: u32,
 ) -> Result<(), String> {
     ask(
@@ -356,7 +363,12 @@ async fn finish_chirps(
     }
     let Some(recording) = recording else {
         bench.state(label, "—");
-        bench.say("chirps stopped. Pick the recording below to measure it.");
+        // The reason the microphone failed is the one thing the person cannot
+        // otherwise learn, so it outlives the stream's own log lines.
+        let reason = mic_error.map(|why| format!("{why} - ")).unwrap_or_default();
+        bench.say(format!(
+            "{reason}chirps stopped. Pick the recording below to measure it."
+        ));
         return Ok(());
     };
     let take = recording.stop().await.map_err(|fault| fault.to_string())?;
