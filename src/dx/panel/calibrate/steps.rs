@@ -13,7 +13,7 @@
 use dioxus::prelude::*;
 use serde::Serialize;
 
-use super::bench::{Bench, Phase};
+use super::bench::{Bench, Phase, Stream};
 use super::mic;
 use crate::chirp::{self, RATE};
 use crate::dx::nudge::Nudge;
@@ -74,6 +74,7 @@ async fn ensure_run(bench: Bench) -> Result<Option<Reply>, String> {
 /// Find the copies in a take, tell the Pi, and write the answer on the page.
 async fn measure(
     bench: Bench,
+    epoch: u32,
     label: &str,
     take: &Take,
     max_delay_ms: u32,
@@ -92,7 +93,11 @@ async fn measure(
             .err
             .unwrap_or_else(|| "the recording was not readable".to_string()));
     }
-    bench.heard(label, reply.delta_ms.unwrap_or(delta_ms));
+    // Start over may have landed while the post was in flight: its page is
+    // empty and must stay so.
+    if bench.current(epoch) {
+        bench.heard(label, reply.delta_ms.unwrap_or(delta_ms));
+    }
     Ok(reply)
 }
 
@@ -183,7 +188,7 @@ async fn run_all(bench: Bench, epoch: u32, max_delay_ms: u32) -> Result<Option<u
             if !bench.current(epoch) {
                 return Ok(None);
             }
-            let reply = measure(bench, label, &take, max_delay_ms).await?;
+            let reply = measure(bench, epoch, label, &take, max_delay_ms).await?;
             let (first, second) = arrivals(&reply);
             bench.say(format!(
                 "{label}: the speaker arrives {} ms after the wired output ({first} and {second} ms into the take).",
@@ -315,10 +320,13 @@ async fn start_chirps(bench: Bench, label: &str) -> Result<(), String> {
 
 /// Any tap while chirping: stop the stream, and measure the take the phone made.
 /// The stream's own speaker keeps playing silence so its link stays awake.
-pub async fn stop_chirps(mut bench: Bench, label: String, max_delay_ms: u32) {
-    let epoch = bench.epoch();
-    let recording = bench.mic.write().take();
-    let outcome = finish_chirps(bench, &label, recording, max_delay_ms).await;
+pub async fn stop_chirps(bench: Bench, stream: Stream, max_delay_ms: u32) {
+    let Stream {
+        label,
+        epoch,
+        recording,
+    } = stream;
+    let outcome = finish_chirps(bench, epoch, &label, recording, max_delay_ms).await;
     if !bench.current(epoch) {
         return;
     }
@@ -330,6 +338,7 @@ pub async fn stop_chirps(mut bench: Bench, label: String, max_delay_ms: u32) {
 
 async fn finish_chirps(
     bench: Bench,
+    epoch: u32,
     label: &str,
     recording: Option<mic::Recording>,
     max_delay_ms: u32,
@@ -340,6 +349,11 @@ async fn finish_chirps(
         "the chirps did not stop",
     )
     .await?;
+    // Dropping the recording releases the microphone; a run Start over has
+    // since dropped has nothing left to measure or report.
+    if !bench.current(epoch) {
+        return Ok(());
+    }
     let Some(recording) = recording else {
         bench.state(label, "—");
         bench.say("chirps stopped. Pick the recording below to measure it.");
@@ -349,7 +363,10 @@ async fn finish_chirps(
     if take.samples.len() < RATE as usize {
         return Err("the take is too short to hold a chirp: chirp for a little longer".to_string());
     }
-    let reply = measure(bench, label, &take, max_delay_ms).await?;
+    if !bench.current(epoch) {
+        return Ok(());
+    }
+    let reply = measure(bench, epoch, label, &take, max_delay_ms).await?;
     let (first, second) = arrivals(&reply);
     let count = reply.chirps.unwrap_or_default();
     bench.say(format!(
@@ -370,7 +387,7 @@ fn allow_apply(bench: Bench) {
 pub async fn from_file(bench: Bench, label: String, data: Vec<u8>, max_delay_ms: u32) {
     let epoch = bench.epoch();
     bench.state(&label, "reading");
-    let outcome = measure_file(bench, &label, &data, max_delay_ms).await;
+    let outcome = measure_file(bench, epoch, &label, &data, max_delay_ms).await;
     if !bench.current(epoch) {
         return;
     }
@@ -394,6 +411,7 @@ pub async fn from_file(bench: Bench, label: String, data: Vec<u8>, max_delay_ms:
 
 async fn measure_file(
     bench: Bench,
+    epoch: u32,
     label: &str,
     data: &[u8],
     max_delay_ms: u32,
@@ -406,6 +424,6 @@ async fn measure_file(
     )
     .await?;
     let take = mic::file(data).await.map_err(|fault| fault.to_string())?;
-    let reply = measure(bench, label, &take, max_delay_ms).await?;
+    let reply = measure(bench, epoch, label, &take, max_delay_ms).await?;
     Ok(reply.delta_ms.unwrap_or_default())
 }

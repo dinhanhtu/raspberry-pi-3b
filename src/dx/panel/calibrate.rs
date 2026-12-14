@@ -42,6 +42,15 @@ pub fn Calibrate() -> Element {
     }
 }
 
+/// The topcoat page re-reads this on every load, and Start over was a reload.
+fn hint_without_microphone(bench: Bench) {
+    if !mic::has_microphone() {
+        bench.place(
+            "the microphone needs the https address; use a recording and the file pickers below",
+        );
+    }
+}
+
 /// Each speaker the page can measure and what its delay is now. While a run is
 /// open the run's own list is the one to show: it soloes the speakers, so the
 /// enabled set shrinks under the page mid-run.
@@ -71,19 +80,17 @@ fn Card(read: Read<CalibRead>) -> Element {
     let bench = Bench::new();
     // Server-rendered markup cannot know whether the browser has a microphone,
     // so the hint is written once the page is the browser's.
-    use_effect(move || {
-        if !mic::has_microphone() {
-            bench.place("the microphone needs the https address; use a recording and the file pickers below");
-        }
-    });
+    use_effect(move || hint_without_microphone(bench));
 
     let max = read.value.max_delay_ms;
     let stage = read.value.stage.stage.delay_ms;
     let speakers = speakers(&read.value);
     let labels: Vec<String> = speakers.iter().map(|(label, _)| label.clone()).collect();
     let phase = (bench.phase)();
-    let idle = phase == Phase::Idle;
-    let apply_enabled = idle && (bench.can_apply)();
+    // Only a step in flight disables the buttons: a disabled button swallows
+    // the tap, and while a stream chirps a tap on any of them must still stop it.
+    let busy = phase == Phase::Busy;
+    let apply_enabled = !busy && (bench.can_apply)();
     let rows = (bench.rows)();
     let log = (bench.log)();
     let whereabouts = (bench.whereabouts)();
@@ -98,8 +105,8 @@ fn Card(read: Read<CalibRead>) -> Element {
             // measured. A button that starts a step claims the page first, so
             // the click that started a stream does not also stop it.
             onclick: move |_| {
-                if let Some(label) = bench.claim_chirping() {
-                    spawn(steps::stop_chirps(bench, label, max));
+                if let Some(stream) = bench.claim_chirping() {
+                    spawn(steps::stop_chirps(bench, stream, max));
                 }
             },
             section { class: "card",
@@ -129,7 +136,7 @@ fn Card(read: Read<CalibRead>) -> Element {
                         button {
                             id: "cal-go",
                             r#type: "button",
-                            disabled: !idle,
+                            disabled: busy,
                             onclick: move |_| {
                                 if bench.claim_idle() {
                                     spawn(steps::measure_all(bench, max));
@@ -158,6 +165,7 @@ fn Card(read: Read<CalibRead>) -> Element {
                             onsubmit: move |evt: FormEvent| {
                                 evt.prevent_default();
                                 bench.reset();
+                                hint_without_microphone(bench);
                                 spawn(async move {
                                     let outcome = post::act(
                                         "/act/calibrate/cancel",

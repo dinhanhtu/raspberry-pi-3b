@@ -21,6 +21,13 @@ pub enum Phase {
     Chirping(String),
 }
 
+/// A chirp stream being stopped.
+pub struct Stream {
+    pub label: String,
+    pub epoch: u32,
+    pub recording: Option<Recording>,
+}
+
 /// One line of the results table.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
@@ -115,13 +122,19 @@ impl Bench {
         idle
     }
 
-    /// Take the page from a chirp stream, answering whose it was.
-    pub fn claim_chirping(self) -> Option<String> {
+    /// Take the page from a chirp stream, with everything the stop needs. The
+    /// microphone and the epoch are taken now, not when the stop's task first
+    /// runs: a Start over in the same click would have reset both by then.
+    pub fn claim_chirping(mut self) -> Option<Stream> {
         let Phase::Chirping(label) = self.phase.peek().clone() else {
             return None;
         };
         self.set_phase(Phase::Busy);
-        Some(label)
+        Some(Stream {
+            label,
+            epoch: self.epoch(),
+            recording: self.mic.write().take(),
+        })
     }
 
     pub fn epoch(self) -> u32 {
