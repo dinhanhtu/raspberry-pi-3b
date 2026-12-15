@@ -271,11 +271,12 @@ pub fn asound_conf_with(card: u32, eq: bool, fx: crate::host::fx::Fx) -> String 
                 "type equal\n    controls {{ @func concat strings [ \"{dir}/bt-\" $MAC \".bin\" ] }}"
             ),
         };
+        let rate = crate::host::shape::RATE;
         let speaker = "{ @func concat strings [ \"bluealsa:DEV=\" $MAC \",PROFILE=a2dp\" ] }";
         let sink = match &ttable {
             Some(ttable) => {
                 format!(
-                    "{{ type plug\n      slave.pcm {{ type route\n        slave.pcm {speaker}\n        {ttable} }} }}"
+                    "{{ type plug\n      slave.pcm {{ type route\n        slave.pcm {speaker}\n        {ttable} }}\n      slave.rate {rate} }}"
                 )
             }
             None => speaker.to_string(),
@@ -306,8 +307,15 @@ pub fn refresh_conf(conf: &Path) {
         return;
     };
     let fx = crate::host::fx::Fx::parse(&text);
-    if text == asound_conf_with(card, !eq, fx) {
-        let _ = std::fs::write(conf, asound_conf_with(card, eq, fx));
+    let current = asound_conf_with(card, eq, fx);
+    // Effects wrote a speaker chain without a fixed rate until now, and ALSA
+    // cannot open that one: heal exactly that shape.
+    let without_rate = current.replace(
+        &format!("\n      slave.rate {}", crate::host::shape::RATE),
+        "",
+    );
+    if text == asound_conf_with(card, !eq, fx) || text == without_rate {
+        let _ = std::fs::write(conf, current);
     }
 }
 
@@ -665,6 +673,9 @@ mod tests {
         assert!(wide.contains("pcm.!pidash_eq {") && wide.contains("type equal"));
         assert_eq!(wide.matches("type route").count(), 2);
         assert!(wide.contains("slave.pcm \"hw:1,0\""));
+        // A route in front of BlueALSA needs its rate fixed, or ALSA aborts
+        // opening the speaker and the router plays wired-only.
+        assert!(wide.contains("slave.rate 44100"));
 
         // Off is the plain equalised form, with no header and no override.
         let off = asound_conf_with(1, true, Fx::default());
