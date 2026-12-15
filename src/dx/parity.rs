@@ -1260,3 +1260,70 @@ async fn the_gate_holds_on_the_published_host_and_never_on_the_lan() {
         );
     }
 }
+
+/// A proxy over a slow link keeps its heartbeat on `/health`; without it the
+/// heartbeat fetches the whole page every few seconds.
+#[tokio::test(flavor = "multi_thread")]
+async fn health_is_a_word_and_not_a_page() {
+    let answer = get("/health").await;
+    assert_eq!(answer.status, StatusCode::OK);
+    assert_eq!(answer.body, "ok\n");
+}
+
+/// The wasm module goes out gzipped to a reader that accepts it and raw to one
+/// that does not, so the Pi's slow uplink carries a third of the bytes.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_wasm_module_is_gzipped_for_a_reader_that_accepts_it() {
+    let Some(url) = bundle::url("pi-dash_bg.wasm") else {
+        return; // a build with no client bundle has nothing to serve
+    };
+    let ask = |encoding: Option<&'static str>| {
+        let url = url.clone();
+        async move {
+            let mut request = Request::builder().uri(url);
+            if let Some(encoding) = encoding {
+                request = request.header(header::ACCEPT_ENCODING, encoding);
+            }
+            let response = app(&lan())
+                .oneshot(request.body(Body::empty()).expect("request"))
+                .await
+                .expect("answered");
+            let encoding = response
+                .headers()
+                .get(header::CONTENT_ENCODING)
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_string);
+            let bytes = response.into_body().collect().await.expect("body").to_bytes();
+            (encoding, bytes.len())
+        }
+    };
+    let (plain_encoding, plain) = ask(None).await;
+    let (zipped_encoding, zipped) = ask(Some("gzip, br")).await;
+    assert_eq!(plain_encoding, None);
+    assert_eq!(zipped_encoding.as_deref(), Some("gzip"));
+    assert!(zipped < plain, "{zipped} bytes gzipped, {plain} raw");
+}
+
+/// Text over a slow link is sent gzipped to a reader that accepts it, and the
+/// body is the same page once decoded.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_is_gzipped_for_a_reader_that_accepts_it() {
+    let ask = |encoding: Option<&'static str>| async move {
+        let mut request = Request::builder().uri("/system");
+        if let Some(encoding) = encoding {
+            request = request.header(header::ACCEPT_ENCODING, encoding);
+        }
+        let response = app(&lan())
+            .oneshot(request.body(Body::empty()).expect("request"))
+            .await
+            .expect("answered");
+        let encoded = response.headers().get(header::CONTENT_ENCODING).cloned();
+        let bytes = response.into_body().collect().await.expect("body").to_bytes();
+        (encoded, bytes.len())
+    };
+    let (plain_encoding, plain) = ask(None).await;
+    let (zipped_encoding, zipped) = ask(Some("gzip")).await;
+    assert!(plain_encoding.is_none());
+    assert_eq!(zipped_encoding.expect("gzip header"), "gzip");
+    assert!(zipped * 2 < plain, "{zipped} gzipped, {plain} plain");
+}

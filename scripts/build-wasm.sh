@@ -76,8 +76,14 @@ echo "==> client: wasm-bindgen $GOT"
 rm -rf "$OUT"
 "$BINDGEN" "$WASM" --target web --no-typescript --out-dir "$OUT"
 
+# The Pi's uplink can be a few KB/s, so the server answers these two from a
+# precompressed sibling (`-n`: no timestamp, so the same bytes give the same
+# bundle stamp) instead of sending the raw 3 MB.
+for file in pi-dash_bg.wasm pi-dash.js; do
+    gzip -9 -n -c "$OUT/$file" > "$OUT/$file.gz"
+done
 wasm_bytes=$(stat -c %s "$OUT/pi-dash_bg.wasm")
-gz_bytes=$(gzip -9 -c "$OUT/pi-dash_bg.wasm" | wc -c)
+gz_bytes=$(stat -c %s "$OUT/pi-dash_bg.wasm.gz")
 echo "==> client bundle: $(du -sh "$OUT" | cut -f1) on disk, wasm $wasm_bytes bytes, $gz_bytes gzipped"
 # The Pi serves this over the reader's phone on the same wifi; past this the
 # first load is slower than the page it replaces.

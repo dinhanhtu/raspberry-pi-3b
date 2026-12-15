@@ -17,12 +17,15 @@ use crate::auth;
 use crate::config::Config;
 use crate::dx::{assets, bundle};
 use dioxus::server::FullstackState;
+use tower_http::compression::CompressionLayer;
+use tower_http::compression::predicate::{NotForContentType, Predicate, SizeAbove};
 
 /// The dashboard's own routes. The pages and the `#[server]` functions are
 /// added by dioxus afterwards; anything here wins because it is a route, not the
 /// SSR fallback.
 pub fn routes() -> Router<FullstackState> {
     Router::new()
+        .route("/health", get(health))
         .route("/style.css", get(style))
         .route("/manifest.webmanifest", get(manifest))
         .route("/icon-192.png", get(icon_192))
@@ -45,10 +48,23 @@ pub fn routes() -> Router<FullstackState> {
 /// the gate. It goes on last on purpose: a layer only covers the routes that
 /// exist when it is added, and the pages are the fallback dioxus appends.
 pub fn guard(app: Router, cfg: &Config) -> Router {
-    match gate(cfg) {
+    let app = match gate(cfg) {
         Some(state) => app.layer(axum::middleware::from_fn_with_state(state, admit)),
         None => app,
-    }
+    };
+    app.layer(compression())
+}
+
+/// Gzip for what is text: pages, the stylesheet, the polled reads. Audio and
+/// images are already dense or are ranged, and a file that carries its own
+/// `content-encoding` (the bundle) is left as it is.
+fn compression() -> CompressionLayer<impl Predicate> {
+    CompressionLayer::new().compress_when(
+        SizeAbove::new(256)
+            .and(NotForContentType::IMAGES)
+            .and(NotForContentType::const_new("audio/"))
+            .and(NotForContentType::const_new("application/octet-stream")),
+    )
 }
 
 /// The gate's state, present only when the Pi was configured to publish the
@@ -114,6 +130,12 @@ pub(super) fn reply(content_type: &str, cache: &str, body: impl Into<Body>) -> R
         .expect("response")
 }
 
+/// A word and no page work, for a proxy that keeps a heartbeat on the Pi over a
+/// slow link: without it the heartbeat falls back to fetching the whole page.
+async fn health() -> Response {
+    reply("text/plain; charset=utf-8", "no-store", "ok\n")
+}
+
 async fn style() -> Response {
     reply("text/css; charset=utf-8", "no-cache", assets::STYLE)
 }
@@ -139,8 +161,31 @@ async fn icon_maskable() -> Response {
 /// The route captures everything after `/dx/`, stamp included: a request for an
 /// older stamp is a deploy the page outlived, and it gets a 404 rather than
 /// today's bytes under yesterday's name.
-async fn bundled(Path(path): Path<String>) -> Response {
-    match bundle::name_of(&path).and_then(bundle::get) {
+async fn bundled(Path(path): Path<String>, headers: axum::http::HeaderMap) -> Response {
+    let name = bundle::name_of(&path);
+    let accepts_gzip = headers
+        .get(header::ACCEPT_ENCODING)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.contains("gzip"));
+    // The Pi's uplink can be slower than a phone's, so the big files go out
+    // compressed when the reader can take it.
+    if let (true, Some(name)) = (accepts_gzip, name) {
+        if let Some(zipped) = bundle::get_gzip(name) {
+            let mut response = reply(
+                bundle::content_type(name),
+                "public, max-age=31536000, immutable",
+                Body::from(zipped),
+            );
+            response
+                .headers_mut()
+                .insert(header::CONTENT_ENCODING, "gzip".parse().expect("header"));
+            response
+                .headers_mut()
+                .insert(header::VARY, "accept-encoding".parse().expect("header"));
+            return response;
+        }
+    }
+    match name.and_then(bundle::get) {
         Some((body, content_type)) => reply(
             content_type,
             "public, max-age=31536000, immutable",

@@ -125,13 +125,21 @@ sudo systemctl daemon-reload
 sudo systemctl enable pi-dash.service
 sudo systemctl restart pi-dash.service
 rm -f /tmp/pi-dash.new /tmp/pi-dash.service
-sleep 1
 # A start that fails, or a server that does not serve its own page, is rolled
-# back to the binary saved above so the Pi is never left on a dead deploy.
+# back to the binary saved above so the Pi is never left on a dead deploy. The
+# listener opens a few seconds after the unit is active on a loaded Pi (it
+# cycles the audio pipe first), so the page is asked for until it answers.
 ok=1
 systemctl is-active --quiet pi-dash.service || ok=0
 if [ "$ok" = 1 ]; then
-    curl -fsS http://127.0.0.1:8080/ | grep -q "<title>pi-dash" || ok=0
+    ok=0
+    for _ in $(seq 1 20); do
+        if curl -fsS http://127.0.0.1:8080/ 2>/dev/null | grep -q "<title>pi-dash"; then
+            ok=1
+            break
+        fi
+        sleep 1
+    done
 fi
 if [ "$ok" != 1 ]; then
     echo "pi-dash did not come up — rolling back" >&2

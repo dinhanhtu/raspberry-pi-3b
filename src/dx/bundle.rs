@@ -41,6 +41,16 @@ pub fn get(name: &str) -> Option<(&'static [u8], &'static str)> {
         .map(|(_, body)| (*body, content_type(name)))
 }
 
+/// The gzipped copy of a file, which `scripts/build-wasm.sh` leaves beside the
+/// two big ones as `<name>.gz`.
+pub fn get_gzip(name: &str) -> Option<&'static [u8]> {
+    let zipped = format!("{name}.gz");
+    FILES
+        .iter()
+        .find(|(known, _)| *known == zipped)
+        .map(|(_, body)| *body)
+}
+
 /// What the browser is told each file is. A wasm module served as octet-stream
 /// still instantiates through `fetch`, but the streaming path needs the type.
 pub fn content_type(name: &str) -> &'static str {
@@ -80,6 +90,20 @@ mod tests {
             let (served, _) = get(name).expect("served");
             assert_eq!(served.len(), body.len());
         }
+    }
+
+    #[test]
+    fn the_big_files_have_a_smaller_gzip_copy() {
+        if FILES.is_empty() {
+            return;
+        }
+        for name in ["pi-dash_bg.wasm", "pi-dash.js"] {
+            let zipped = get_gzip(name).unwrap_or_else(|| panic!("{name} has no .gz"));
+            let (raw, _) = get(name).expect("raw");
+            assert!(zipped.len() < raw.len());
+            assert_eq!(zipped[..2], [0x1f, 0x8b], "{name}.gz is not gzip");
+        }
+        assert!(get_gzip("snippets/none.js").is_none());
     }
 
     #[test]
