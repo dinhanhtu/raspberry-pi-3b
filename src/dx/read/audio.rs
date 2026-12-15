@@ -86,11 +86,21 @@ pub struct BtControl {
     pub level: Option<i64>,
 }
 
-/// One choice of a segmented control: a sound profile or a reverb preset.
+/// One choice of a segmented control: a sound profile or an effect setting.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ChoiceRead {
     pub id: String,
     pub label: String,
+}
+
+/// One effect: its choices and the one in force.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct EffectRead {
+    pub key: String,
+    pub label: String,
+    pub hint: String,
+    pub current: String,
+    pub options: Vec<ChoiceRead>,
 }
 
 /// One output's bass and treble, keyed by `card` or the speaker's label.
@@ -109,8 +119,7 @@ pub struct ToneRead {
     pub profile: String,
     pub profiles: Vec<ChoiceRead>,
     pub trims: Vec<TrimRead>,
-    pub reverb: String,
-    pub reverbs: Vec<ChoiceRead>,
+    pub effects: Vec<EffectRead>,
     /// The largest trim in dB either way: the host's rule, not the client's.
     pub max_trim: i8,
 }
@@ -182,12 +191,21 @@ mod from_host {
                         label: profile.label().to_string(),
                     })
                     .collect(),
-                reverb: tone.reverb.id().to_string(),
-                reverbs: crate::host::reverb::Preset::ALL
-                    .into_iter()
-                    .map(|preset| ChoiceRead {
-                        id: preset.id().to_string(),
-                        label: preset.label().to_string(),
+                effects: crate::host::fx::EFFECTS
+                    .iter()
+                    .map(|effect| EffectRead {
+                        key: effect.key.to_string(),
+                        label: effect.label.to_string(),
+                        hint: effect.hint.to_string(),
+                        current: tone.fx.get(effect.key).to_string(),
+                        options: effect
+                            .options
+                            .iter()
+                            .map(|opt| ChoiceRead {
+                                id: opt.id.to_string(),
+                                label: opt.label.to_string(),
+                            })
+                            .collect(),
                     })
                     .collect(),
                 trims: tone

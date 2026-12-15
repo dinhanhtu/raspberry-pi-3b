@@ -105,9 +105,11 @@ pub struct ProfileForm {
 }
 
 #[derive(Debug, Deserialize)]
-pub struct ReverbForm {
+pub struct FxForm {
     #[serde(default)]
-    pub reverb: Option<String>,
+    pub effect: Option<String>,
+    #[serde(default)]
+    pub choice: Option<String>,
     #[serde(default)]
     pub next: Option<String>,
 }

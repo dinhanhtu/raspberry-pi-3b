@@ -260,21 +260,26 @@ fn Card(
                     title: "Shape every output's sound",
                     action: "/act/audio/profile",
                     field: "profile",
+                    extra: None,
                     current: tone.profile.clone(),
                     options: tone.profiles.clone(),
                     path: path.clone(),
                 }
-                Choices {
-                    label: "Reverb",
-                    title: "Add room to every output; playback restarts for a moment",
-                    action: "/act/audio/reverb",
-                    field: "reverb",
-                    current: tone.reverb.clone(),
-                    options: tone.reverbs.clone(),
-                    path: path.clone(),
+                for effect in tone.effects.clone() {
+                    Choices {
+                        key: "{effect.key}",
+                        label: effect.label.clone(),
+                        title: effect.hint.clone(),
+                        action: "/act/audio/fx",
+                        field: "choice",
+                        extra: Some(("effect", effect.key.clone())),
+                        current: effect.current.clone(),
+                        options: effect.options.clone(),
+                        path: path.clone(),
+                    }
                 }
-                if tone.reverb != "off" {
-                    p { class: "muted small", "Reverb replaces the sound profile and tone while it is on." }
+                if tone.effects.iter().any(|e| (e.key == "reverb" || e.key == "enhance") && e.current != "off") {
+                    p { class: "muted small", "Reverb and Enhance replace the sound profile and tone while they are on." }
                 }
             }
             div { class: "out",
@@ -603,8 +608,8 @@ fn signed(db: i8) -> String {
     }
 }
 
-/// A segmented choice that posts the pick at once: the sound profile, the
-/// reverb. The chosen one is drawn as plain text, the others as submit buttons
+/// A segmented choice that posts the pick at once: the sound profile, each
+/// effect (`extra` names which). The chosen one is drawn as plain text, the others as submit buttons
 /// that fall back to a form post without the wasm client.
 #[component]
 fn Choices(
@@ -612,6 +617,7 @@ fn Choices(
     title: String,
     action: &'static str,
     field: &'static str,
+    extra: Option<(&'static str, String)>,
     current: String,
     options: Vec<ChoiceRead>,
     path: String,
@@ -632,6 +638,9 @@ fn Choices(
                         method: "post",
                         action: "{action}",
                         input { r#type: "hidden", name: "{field}", value: "{option.id}" }
+                        if let Some((name, value)) = extra.clone() {
+                            input { r#type: "hidden", name: "{name}", value: "{value}" }
+                        }
                         input { r#type: "hidden", name: "next", value: "{path}" }
                         button {
                             r#type: "submit",
@@ -640,9 +649,12 @@ fn Choices(
                             onclick: {
                                 let id = option.id.clone();
                                 let path = path.clone();
+                                let extra = extra.clone();
                                 move |evt: MouseEvent| {
                                     evt.prevent_default();
-                                    send_fields(action, vec![(field, id.clone())], path.clone(), nudge, slot);
+                                    let mut fields = vec![(field, id.clone())];
+                                    fields.extend(extra.clone());
+                                    send_fields(action, fields, path.clone(), nudge, slot);
                                 }
                             },
                             "{option.label}"
@@ -1088,15 +1100,38 @@ fn one_of_every_row() -> Read<AudioRead> {
                     treble: 0,
                 },
             ],
-            reverb: "off".to_string(),
-            reverbs: vec![
-                crate::dx::read::audio::ChoiceRead {
-                    id: "off".to_string(),
-                    label: "Off".to_string(),
+            effects: vec![
+                crate::dx::read::audio::EffectRead {
+                    key: "reverb".to_string(),
+                    label: "Reverb".to_string(),
+                    hint: "Add room".to_string(),
+                    current: "off".to_string(),
+                    options: vec![
+                        crate::dx::read::audio::ChoiceRead {
+                            id: "off".to_string(),
+                            label: "Off".to_string(),
+                        },
+                        crate::dx::read::audio::ChoiceRead {
+                            id: "hall".to_string(),
+                            label: "Hall".to_string(),
+                        },
+                    ],
                 },
-                crate::dx::read::audio::ChoiceRead {
-                    id: "hall".to_string(),
-                    label: "Hall".to_string(),
+                crate::dx::read::audio::EffectRead {
+                    key: "space".to_string(),
+                    label: "Spatial".to_string(),
+                    hint: "Widen".to_string(),
+                    current: "off".to_string(),
+                    options: vec![
+                        crate::dx::read::audio::ChoiceRead {
+                            id: "off".to_string(),
+                            label: "Off".to_string(),
+                        },
+                        crate::dx::read::audio::ChoiceRead {
+                            id: "wide".to_string(),
+                            label: "Wide".to_string(),
+                        },
+                    ],
                 },
             ],
             max_trim: 10,

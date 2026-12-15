@@ -276,7 +276,7 @@ pub struct Snapshot {
     pub installed: bool,
     pub profile: Profile,
     pub trims: Vec<(String, Trim)>,
-    pub reverb: crate::host::reverb::Preset,
+    pub fx: crate::host::fx::Fx,
 }
 
 pub fn snapshot() -> Snapshot {
@@ -297,7 +297,7 @@ pub fn snapshot() -> Snapshot {
                 )
             })
             .collect(),
-        reverb: crate::host::reverb::current(),
+        fx: crate::host::fx::current(),
     }
 }
 

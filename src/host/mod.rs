@@ -10,7 +10,7 @@ pub mod bluetooth;
 // what runs it: the server only recomputes the median to check a posted take.
 pub mod calib;
 pub mod library;
-pub mod reverb;
+pub mod fx;
 pub mod shape;
 pub mod sinks;
 pub mod system;

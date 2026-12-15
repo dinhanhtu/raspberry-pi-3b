@@ -50,9 +50,14 @@ pub mod audio {
         Profile::from_id(id).ok_or_else(|| format!("no profile named {id:?}"))
     }
 
-    pub fn reverb(value: Option<&str>) -> Result<crate::host::reverb::Preset, String> {
-        let id = value.ok_or_else(|| "no reverb chosen".to_string())?;
-        crate::host::reverb::Preset::from_id(id).ok_or_else(|| format!("no reverb named {id:?}"))
+    /// One effect and the setting to give it, both of which must exist.
+    pub fn fx(effect: Option<&str>, choice: Option<&str>) -> Result<(String, String), String> {
+        let effect = effect.ok_or_else(|| "no effect chosen".to_string())?;
+        let choice = choice.ok_or_else(|| "no setting chosen".to_string())?;
+        crate::host::fx::Fx::default()
+            .with(effect, choice)
+            .map(|_| (effect.to_string(), choice.to_string()))
+            .ok_or_else(|| format!("no {effect} setting named {choice:?}"))
     }
 
     /// An output's tone: which output, and either or both trims, in range.

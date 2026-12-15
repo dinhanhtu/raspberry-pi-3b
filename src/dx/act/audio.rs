@@ -97,14 +97,14 @@ pub async fn profile(Form(form): Form<forms::ProfileForm>) -> Response {
     reply::flash(&target, "/", outcome)
 }
 
-/// One reverb preset for every output.
-pub async fn reverb(Form(form): Form<forms::ReverbForm>) -> Response {
+/// One effect setting (reverb, enhance, spatial) for every output.
+pub async fn fx(Form(form): Form<forms::FxForm>) -> Response {
     let target = reply::target(form.next.as_deref(), "/");
-    let preset = match rules::reverb(form.reverb.as_deref()) {
-        Ok(preset) => preset,
+    let (effect, choice) = match rules::fx(form.effect.as_deref(), form.choice.as_deref()) {
+        Ok(pick) => pick,
         Err(err) => return reply::flash(&target, "/", Err(err)),
     };
-    let outcome = reply::blocking(move || crate::host::reverb::set(preset)).await;
+    let outcome = reply::blocking(move || crate::host::fx::set(&effect, &choice)).await;
     reply::flash(&target, "/", outcome)
 }
 

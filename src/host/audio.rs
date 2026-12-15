@@ -219,12 +219,12 @@ async fn sset(level: &str) -> Result<AudioStatus, String> {
 
 /// The asound.conf that pins `card` as ALSA "default" — the same two blocks
 /// /opt/alsa-pick-output.sh writes, so the boot picker and the dashboard's
-/// switch cannot produce different files. The reverb preset in force stays.
+/// switch cannot produce different files. The effects in force stay.
 pub fn asound_conf(card: u32) -> String {
     asound_conf_with(
         card,
         crate::host::tone::installed(),
-        crate::host::reverb::current(),
+        crate::host::fx::current(),
     )
 }
 
@@ -233,42 +233,64 @@ pub fn asound_conf(card: u32) -> String {
 /// line `pinned_card` reads. Without the plugin installed the plain pin is
 /// written, because a PCM that cannot open is a silent output.
 ///
-/// A reverb preset replaces the equaliser on the wired card and, by redefining
-/// `pidash_eq` (see `deploy/alsa-pi-dash-eq.conf`, which this file is read
-/// after), on every Bluetooth speaker: two LADSPA stages cannot be stacked.
-/// The first line names the preset. `preset` means nothing without the
-/// equaliser.
-pub fn asound_conf_with(card: u32, eq: bool, preset: crate::host::reverb::Preset) -> String {
+/// A reverb or enhancer replaces the equaliser on the wired card and, by
+/// redefining `pidash_eq` (see `deploy/alsa-pi-dash-eq.conf`, which this file is
+/// read after), on every Bluetooth speaker: two LADSPA stages cannot be
+/// stacked. The widener is a `route` in front of the sink and keeps the
+/// equaliser. The first line names the effects that are on. `fx` means nothing
+/// without the equaliser.
+pub fn asound_conf_with(card: u32, eq: bool, fx: crate::host::fx::Fx) -> String {
     let dir = crate::host::tone::EQ_DIR;
     if !eq {
         return format!(
             "pcm.!default {{ type plug\n  slave.pcm \"hw:{card},0\" }}\nctl.!default {{ type hw\n  card {card} }}\n"
         );
     }
-    let reverb = crate::host::reverb::plugin(preset);
-    let (header, wired) = match &reverb {
-        Some(plugin) => (
-            format!("{}{}\n", crate::host::reverb::HEADER, preset.id()),
-            format!("type ladspa\n  slave.pcm \"pidash_card\"\n  {plugin}"),
+    let plugins = fx.plugins();
+    let ttable = fx.ttable();
+    // The wired sink, behind the stage; the widener or the level matrix sits
+    // between the two plugs (a `route` cannot sit directly behind a stage).
+    let card_pcm = match &ttable {
+        Some(ttable) => format!(
+            "type plug\n  slave.pcm {{ type route\n    slave.pcm \"hw:{card},0\"\n    {ttable} }}"
         ),
-        None => (
-            String::new(),
-            format!("type equal\n  controls \"{dir}/card.bin\"\n  slave.pcm \"pidash_card\""),
-        ),
+        None => format!("type plug\n  slave.pcm \"hw:{card},0\""),
     };
-    let bluetooth = reverb.map_or_else(String::new, |plugin| {
+    let wired = match &plugins {
+        Some(plugins) => format!("type ladspa\n  slave.pcm \"pidash_card\"\n  {plugins}"),
+        None => format!("type equal\n  controls \"{dir}/card.bin\"\n  slave.pcm \"pidash_card\""),
+    };
+    // A speaker's `pidash_eq:<MAC>` is defined in the conf.d file with the
+    // equaliser; it is redefined here only when an effect changes its chain.
+    let bluetooth = if plugins.is_none() && ttable.is_none() {
+        String::new()
+    } else {
+        let stage = match &plugins {
+            Some(plugins) => format!("type ladspa\n    {}", plugins.replace("\n  ", "\n    ")),
+            None => format!(
+                "type equal\n    controls {{ @func concat strings [ \"{dir}/bt-\" $MAC \".bin\" ] }}"
+            ),
+        };
+        let speaker = "{ @func concat strings [ \"bluealsa:DEV=\" $MAC \",PROFILE=a2dp\" ] }";
+        let sink = match &ttable {
+            Some(ttable) => {
+                format!(
+                    "{{ type plug\n      slave.pcm {{ type route\n        slave.pcm {speaker}\n        {ttable} }} }}"
+                )
+            }
+            None => speaker.to_string(),
+        };
         format!(
-            "pcm.!pidash_eq {{\n  @args [ MAC ]\n  @args.MAC {{ type string }}\n  type plug\n  slave.pcm {{\n    type ladspa\n    \
-             slave.pcm {{ @func concat strings [ \"bluealsa:DEV=\" $MAC \",PROFILE=a2dp\" ] }}\n    {}\n  }}\n}}\n",
-            plugin.replace("\n  ", "\n    ")
+            "pcm.!pidash_eq {{\n  @args [ MAC ]\n  @args.MAC {{ type string }}\n  type plug\n  slave.pcm {{\n    {stage}\n    slave.pcm {sink}\n  }}\n}}\n"
         )
-    });
+    };
     format!(
         "{header}pcm.!default {{ type plug\n  slave.pcm \"pidash_eq_card\" }}\n\
          pcm.pidash_eq_card {{ {wired} }}\n\
          ctl.pidash_eq_card {{ type equal\n  controls \"{dir}/card.bin\" }}\n\
-         pcm.pidash_card {{ type plug\n  slave.pcm \"hw:{card},0\" }}\n\
-         ctl.!default {{ type hw\n  card {card} }}\n{bluetooth}"
+         pcm.pidash_card {{ {card_pcm} }}\n\
+         ctl.!default {{ type hw\n  card {card} }}\n{bluetooth}",
+        header = fx.header()
     )
 }
 
@@ -283,9 +305,9 @@ pub fn refresh_conf(conf: &Path) {
     let Some(card) = pinned_card(&text) else {
         return;
     };
-    let preset = crate::host::reverb::parse(&text);
-    if text == asound_conf_with(card, !eq, preset) {
-        let _ = std::fs::write(conf, asound_conf_with(card, eq, preset));
+    let fx = crate::host::fx::Fx::parse(&text);
+    if text == asound_conf_with(card, !eq, fx) {
+        let _ = std::fs::write(conf, asound_conf_with(card, eq, fx));
     }
 }
 
@@ -610,24 +632,47 @@ pub async fn set_bt_level(name: &str, level: i64) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::host::reverb::Preset;
+    use crate::host::fx::Fx;
 
     #[test]
-    fn a_reverb_replaces_the_equaliser_everywhere_and_the_card_stays_pinned() {
-        let hall = asound_conf_with(1, true, Preset::Hall);
+    fn an_effect_conf_pins_the_card_and_only_a_ladspa_effect_replaces_the_equaliser() {
+        let on = |reverb, enhance, space| {
+            Fx::default()
+                .with("reverb", reverb)
+                .and_then(|fx| fx.with("enhance", enhance))
+                .and_then(|fx| fx.with("space", space))
+                .unwrap()
+        };
+        let hall = asound_conf_with(1, true, on("hall", "off", "off"));
         assert_eq!(pinned_card(&hall), Some(1));
-        assert!(hall.starts_with("# pi-dash reverb: hall\n"));
-        assert!(hall.contains("label PlateX2"));
+        assert!(hall.starts_with("# pi-dash fx: reverb=hall\n"));
+        assert!(hall.contains("label PlateX2") && !hall.contains("SpiceX2"));
         assert!(hall.contains("pcm.pidash_eq_card { type ladspa"));
-        assert!(hall.contains("pcm.!pidash_eq {"));
-        assert!(!hall.contains("pcm.pidash_eq_card { type equal"));
+        assert!(hall.contains("pcm.!pidash_eq {") && !hall.contains("type route"));
+
+        // Both plugins in one list; the equaliser is gone.
+        let both = asound_conf_with(1, true, on("room", "full", "off"));
+        assert!(both.contains("label SpiceX2") && both.contains("label PlateX2"));
+        assert!(
+            both.contains("type route"),
+            "the enhancer needs its headroom"
+        );
+
+        // Spatial alone keeps the equaliser, on the wired card and each speaker.
+        let wide = asound_conf_with(1, true, on("off", "off", "wide"));
+        assert_eq!(pinned_card(&wide), Some(1));
+        assert!(wide.contains("pcm.pidash_eq_card { type equal"));
+        assert!(wide.contains("pcm.!pidash_eq {") && wide.contains("type equal"));
+        assert_eq!(wide.matches("type route").count(), 2);
+        assert!(wide.contains("slave.pcm \"hw:1,0\""));
+
         // Off is the plain equalised form, with no header and no override.
-        let off = asound_conf_with(1, true, Preset::Off);
-        assert!(!off.contains("PlateX2") && !off.contains("pidash_eq {"));
-        // Without the plugins there is no reverb either.
+        let off = asound_conf_with(1, true, Fx::default());
+        assert!(!off.contains("PlateX2") && !off.contains("pidash_eq {") && !off.contains("route"));
+        // Without the plugins there are no effects either.
         assert_eq!(
-            asound_conf_with(1, false, Preset::Hall),
-            asound_conf_with(1, false, Preset::Off)
+            asound_conf_with(1, false, on("hall", "full", "wider")),
+            asound_conf_with(1, false, Fx::default())
         );
     }
 
@@ -650,12 +695,12 @@ mod tests {
 
     #[test]
     fn the_equalised_conf_still_pins_one_card_and_the_plain_one_has_no_equaliser() {
-        let eq = asound_conf_with(1, true, Preset::Off);
+        let eq = asound_conf_with(1, true, Fx::default());
         assert_eq!(pinned_card(&eq), Some(1));
         assert!(eq.contains("type equal"));
         assert!(eq.contains("pcm.!default { type plug\n  slave.pcm \"pidash_eq_card\" }"));
         assert!(eq.contains("ctl.!default { type hw\n  card 1 }"));
-        let plain = asound_conf_with(1, false, Preset::Off);
+        let plain = asound_conf_with(1, false, Fx::default());
         assert_eq!(pinned_card(&plain), Some(1));
         assert!(!plain.contains("equal"));
     }
