@@ -15,12 +15,6 @@ final class Addresses {
         "http://100.89.17.83:8080",
     };
 
-    /** The most preferred address that answered, or null when none did. */
-    static String firstReachable(String[] candidates, boolean[] reached) {
-        for (int i = 0; i < candidates.length; i++) if (reached[i]) return candidates[i];
-        return null;
-    }
-
     /** Whether `url` is on `origin`: the page stays in the app, anything else is handed to the phone's browser. */
     static boolean sameOrigin(String origin, String url) {
         try {

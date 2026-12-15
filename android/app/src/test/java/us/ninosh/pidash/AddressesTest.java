@@ -12,14 +12,6 @@ public class AddressesTest {
     private static final String LAN = "http://10.0.0.5:8080";
 
     @Test
-    public void theMostPreferredAddressThatAnsweredWins() {
-        String[] all = {TAILNET, LAN, "http://100.1.1.1:8080"};
-        assertEquals(TAILNET, Addresses.firstReachable(all, new boolean[] {true, true, true}));
-        assertEquals(LAN, Addresses.firstReachable(all, new boolean[] {false, true, true}));
-        assertNull(Addresses.firstReachable(all, new boolean[] {false, false, false}));
-    }
-
-    @Test
     public void onlyTheSameSchemeHostAndPortStaysInTheApp() {
         assertTrue(Addresses.sameOrigin(TAILNET, TAILNET + "/library?x=1"));
         assertTrue(Addresses.sameOrigin(TAILNET, "https://PI.tail.ts.net:443/system")); // case and the default port

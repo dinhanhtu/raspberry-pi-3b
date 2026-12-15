@@ -85,23 +85,28 @@ public class MainActivity extends Activity {
         if (looking) return;
         looking = true;
         new Thread(() -> {
-            String best;
+            String[] all = Addresses.CANDIDATES;
+            String[] notes = new String[all.length];
+            int at;
             try {
-                best = Addresses.firstReachable(Addresses.CANDIDATES, Probe.all(Addresses.CANDIDATES));
+                at = Probe.first(all, notes, Probe.WAIT_MS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return;
             }
-            ui.post(() -> arrived(best));
+            ui.post(() -> arrived(at < 0 ? null : all[at], notes));
         }).start();
     }
 
-    private void arrived(String best) {
+    private void arrived(String best, String[] notes) {
         looking = false;
         if (isDestroyed()) return;
         if (best == null) {
             // A page already up keeps standing while a re-ask finds nothing; only a phone with no page keeps looking.
             if (origin == null) {
+                StringBuilder why = new StringBuilder(getString(R.string.looking));
+                for (int i = 0; i < notes.length; i++) why.append("\n\n").append(Addresses.CANDIDATES[i]).append("\n").append(notes[i]);
+                status.setText(why);
                 status.setVisibility(View.VISIBLE);
                 ui.postDelayed(this::connect, RETRY_MS);
             }
@@ -109,6 +114,7 @@ public class MainActivity extends Activity {
         }
         if (best.equals(origin)) return;
         origin = best;
+        status.setText(getString(R.string.opening, best)); // over a slow link the page takes a while to show
         web.loadUrl(Addresses.openAt(best, prefs.getString(KEY_PAGE, null)));
     }
 
