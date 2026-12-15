@@ -43,7 +43,9 @@ PrivateTmp=yes
 ProtectSystem=full
 # The Card output switch (POST /act/audio/card) pins a card in /etc/asound.conf;
 # ProtectSystem=full makes /etc read-only, so this one file is reopened for it.
-ReadWritePaths=/etc/asound.conf
+# The AirPlay receiver's config is reopened too: its latency offset follows the
+# wired delay (src/host/avsync.rs). The `-` keeps a Pi without it booting.
+ReadWritePaths=/etc/asound.conf -/etc/shairport-sync.conf
 ProtectHome=read-only
 ProtectKernelTunables=yes
 ProtectControlGroups=yes

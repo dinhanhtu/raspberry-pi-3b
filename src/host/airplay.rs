@@ -30,7 +30,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::host::audio::repair_default;
-use crate::host::{shape, sinks};
+use crate::host::{avsync, shape, sinks};
 
 const CHUNK: usize = 8_192;
 /// A sink may hold this long; past it the sink is behind realtime and frames
@@ -399,6 +399,7 @@ fn session(inner: &Inner, route: &Route, capture: &mut Child) {
     let mut applied = usize::MAX;
     let mut primed = false;
     let mut last_read = Instant::now();
+    let mut follower = avsync::Follower::new(Instant::now());
 
     loop {
         // A sink that stopped taking frames must not be left holding the card.
@@ -422,6 +423,15 @@ fn session(inner: &Inner, route: &Route, capture: &mut Child) {
         }
         let pending = testing();
         let streaming = inner.streaming.load(Ordering::Relaxed);
+        // Only while nothing plays: the receiver restarts to take the new offset.
+        if !sender && !pending && !streaming {
+            if let Some(seconds) = follower.due(shape::current().delay_ms, Instant::now()) {
+                follower.applied(seconds);
+                if let Err(err) = avsync::apply(seconds) {
+                    record(inner, Some(err));
+                }
+            }
+        }
         // A burst keeps the outputs taken until its last frame is out; then the
         // session ends the way a receiver's does.
         if streaming && !pending && (!sender || last_read.elapsed() > NO_DATA) {
