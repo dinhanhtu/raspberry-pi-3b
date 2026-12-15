@@ -449,6 +449,9 @@ write_files:
     {
         name = "RaspberryPi AirPlay";
         output_backend = "alsa";
+        // The software volume spans far more than is useful, so the iPad
+        // slider only gets loud near the top. 40 dB keeps it usable mid-way.
+        volume_range_db = 40.0;
     };
     alsa =
     {
