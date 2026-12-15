@@ -279,7 +279,7 @@ fn Card(
                     }
                 }
                 if tone.effects.iter().any(|e| (e.key == "reverb" || e.key == "enhance") && e.current != "off") {
-                    p { class: "muted small", "Reverb and Enhance replace the sound profile and tone while they are on." }
+                    p { class: "muted small", "Reverb and Enhance take the place of the sound profile and tone. Pick a profile or move a tone to switch them off; Spatial works with all of them." }
                 }
             }
             div { class: "out",

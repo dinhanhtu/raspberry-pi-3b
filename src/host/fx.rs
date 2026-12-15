@@ -4,9 +4,13 @@
 // The reverb and the enhancer are the CAPS `PlateX2` and `SpiceX2` plugins in
 // one ALSA `ladspa` PCM. libasound cannot stack two LADSPA PCMs on this Pi (the
 // equaliser is one), so while either is on it replaces the equaliser: the
-// sound profile and the tone trims are bypassed. The widener is a `route`
-// matrix in front of the card, a cross-feed of the other channel with its sign flipped, and it
-// coexists with the equaliser. The enhancer's added peaks are held in range by
+// sound profile and the tone trims are bypassed. The two are exclusive and the
+// last choice wins: picking a profile or a trim calls `release_equaliser`,
+// which turns the reverb and the enhancer off, and picking either of them
+// leaves the equaliser unselected. The reverb and the enhancer coexist (one
+// PCM). The widener is a `route` matrix in front of the card, a cross-feed of
+// the other channel with its sign flipped, and it coexists with everything,
+// the equaliser included. The enhancer's added peaks are held in range by
 // scaling the same matrix.
 //
 // `asound.conf`, which this dashboard writes, is the one place that says which
@@ -94,6 +98,11 @@ impl Fx {
         let at = Fx::index(key)?;
         self.0[at] = EFFECTS[at].options.iter().position(|o| o.id == id)?;
         Some(self)
+    }
+
+    /// Whether a LADSPA effect is on, which takes the equaliser's place.
+    pub fn replaces_equaliser(self) -> bool {
+        self.plugins().is_some()
     }
 
     /// The header line naming the effects that are on, or nothing.
@@ -192,7 +201,7 @@ pub fn current() -> Fx {
 
 const ASOUND_CONF: &str = "/etc/asound.conf";
 
-fn write(conf: &Path, key: &str, id: &str) -> Result<(), String> {
+fn write(conf: &Path, changes: &[(&str, &str)]) -> Result<(), String> {
     let text = std::fs::read_to_string(conf).map_err(|err| format!("{}: {err}", conf.display()))?;
     let fx = Fx::parse(&text);
     // Only a conf this dashboard wrote is replaced.
@@ -201,19 +210,41 @@ fn write(conf: &Path, key: &str, id: &str) -> Result<(), String> {
     let Some(card) = ours else {
         return Err("asound.conf was not written by the dashboard".to_string());
     };
-    let fx = fx
-        .with(key, id)
-        .ok_or_else(|| format!("no {key} effect named {id:?}"))?;
-    std::fs::write(conf, crate::host::audio::asound_conf_with(card, true, fx))
+    let mut next = fx;
+    for &(key, id) in changes {
+        next = next
+            .with(key, id)
+            .ok_or_else(|| format!("no {key} effect named {id:?}"))?;
+    }
+    std::fs::write(conf, crate::host::audio::asound_conf_with(card, true, next))
         .map_err(|err| format!("{}: {err}", conf.display()))
 }
 
 /// Set one effect on every output.
 pub fn set(key: &str, id: &str) -> Result<(), String> {
+    set_all(&[(key, id)])
+}
+
+/// Give the equaliser back to the profile and the trims: the reverb and the
+/// enhancer go off (they cannot run with it), the widener stays. Nothing is
+/// touched, and nothing restarts, when neither was on.
+pub fn release_equaliser() -> Result<(), String> {
+    if !current().replaces_equaliser() {
+        return Ok(());
+    }
+    set_all(&[("reverb", "off"), ("enhance", "off")])
+}
+
+fn set_all(changes: &[(&str, &str)]) -> Result<(), String> {
+    let key = changes
+        .iter()
+        .map(|(key, _)| *key)
+        .collect::<Vec<_>>()
+        .join(" and ");
     if !crate::host::tone::installed() {
         return Err("effects need libasound2-plugin-equal and caps on the Pi".to_string());
     }
-    write(Path::new(ASOUND_CONF), key, id)?;
+    write(Path::new(ASOUND_CONF), changes)?;
     crate::host::shape::restart();
     // `try-restart` leaves MPD alone when it is not running.
     match Command::new("systemctl")
@@ -283,19 +314,50 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let conf = dir.join("asound.conf");
         std::fs::write(&conf, asound_conf_with(2, true, Fx::default())).unwrap();
-        write(&conf, "reverb", "cathedral").unwrap();
-        write(&conf, "space", "wide").unwrap();
-        write(&conf, "reverb", "room").unwrap();
+        write(&conf, &[("reverb", "cathedral")]).unwrap();
+        write(&conf, &[("space", "wide")]).unwrap();
+        write(&conf, &[("reverb", "room")]).unwrap();
         let text = std::fs::read_to_string(&conf).unwrap();
         let fx = Fx::parse(&text);
         assert_eq!((fx.get("reverb"), fx.get("space")), ("room", "wide"));
         assert_eq!(crate::host::audio::pinned_card(&text), Some(2));
-        assert!(write(&conf, "reverb", "swamp").is_err());
+        assert!(write(&conf, &[("reverb", "swamp")]).is_err());
 
         let foreign = "pcm.!default { type hw card 2 }\nslave.pcm \"hw:2,0\"\n";
         std::fs::write(&conf, foreign).unwrap();
-        assert!(write(&conf, "reverb", "hall").is_err());
+        assert!(write(&conf, &[("reverb", "hall")]).is_err());
         assert_eq!(std::fs::read_to_string(&conf).unwrap(), foreign);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn only_a_ladspa_effect_takes_the_equaliser_and_releasing_keeps_the_widener() {
+        let pick = |reverb, enhance, space| {
+            Fx::default()
+                .with("reverb", reverb)
+                .and_then(|fx| fx.with("enhance", enhance))
+                .and_then(|fx| fx.with("space", space))
+                .unwrap()
+        };
+        assert!(!pick("off", "off", "off").replaces_equaliser());
+        assert!(!pick("off", "off", "wider").replaces_equaliser());
+        assert!(pick("room", "off", "off").replaces_equaliser());
+        assert!(pick("off", "light", "off").replaces_equaliser());
+        // Reverb and enhancer share one PCM, so both can stay on together.
+        assert!(pick("hall", "full", "off").replaces_equaliser());
+
+        let dir = std::env::temp_dir().join(format!("pidash-fx-rel-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let conf = dir.join("asound.conf");
+        std::fs::write(
+            &conf,
+            asound_conf_with(1, true, pick("hall", "full", "wide")),
+        )
+        .unwrap();
+        write(&conf, &[("reverb", "off"), ("enhance", "off")]).unwrap();
+        let text = std::fs::read_to_string(&conf).unwrap();
+        assert_eq!(Fx::parse(&text), pick("off", "off", "wide"));
+        assert_eq!(text, asound_conf_with(1, true, pick("off", "off", "wide")));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

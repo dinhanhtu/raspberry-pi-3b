@@ -183,7 +183,13 @@ mod from_host {
             use crate::host::tone::{Profile, TRIM_MAX};
             ToneRead {
                 installed: tone.installed,
-                profile: tone.profile.id().to_string(),
+                // No profile is in force while a reverb or enhancer bypasses
+                // the equaliser; choosing one is what turns them off.
+                profile: if tone.fx.replaces_equaliser() {
+                    String::new()
+                } else {
+                    tone.profile.id().to_string()
+                },
                 profiles: Profile::ALL
                     .into_iter()
                     .map(|profile| ChoiceRead {

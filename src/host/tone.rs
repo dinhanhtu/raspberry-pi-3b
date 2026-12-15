@@ -318,39 +318,46 @@ fn ready() -> Result<&'static Mutex<Inner>, String> {
         .ok_or_else(|| "the tone controls have not started".to_string())
 }
 
-/// Switch every output to a profile.
+/// Switch every output to a profile. A reverb or enhancer would bypass it, so
+/// choosing a profile turns them off.
 pub fn set_profile(profile: Profile) -> Result<(), String> {
-    let mut inner = ready()?.lock().expect("tone lock");
-    inner.profile = profile;
-    save(&inner)?;
-    for output in &inner.outputs {
-        let trim = inner.trims.get(&output.key).copied().unwrap_or_default();
-        apply(output, profile, trim)?;
+    {
+        let mut inner = ready()?.lock().expect("tone lock");
+        inner.profile = profile;
+        save(&inner)?;
+        for output in &inner.outputs {
+            let trim = inner.trims.get(&output.key).copied().unwrap_or_default();
+            apply(output, profile, trim)?;
+        }
     }
-    Ok(())
+    crate::host::fx::release_equaliser()
 }
 
-/// Move one output's bass and/or treble; `None` leaves that half alone.
+/// Move one output's bass and/or treble; `None` leaves that half alone. Like a
+/// profile, it turns off a reverb or enhancer that would bypass it.
 pub fn set_trim(key: &str, bass: Option<i8>, treble: Option<i8>) -> Result<(), String> {
-    let mut inner = ready()?.lock().expect("tone lock");
-    let Some(output) = inner
-        .outputs
-        .iter()
-        .find(|output| output.key == key)
-        .cloned()
-    else {
-        return Err(format!("no output named {key:?}"));
-    };
-    let mut trim = inner.trims.get(key).copied().unwrap_or_default();
-    if let Some(bass) = bass {
-        trim.bass = bass.clamp(-TRIM_MAX, TRIM_MAX);
+    {
+        let mut inner = ready()?.lock().expect("tone lock");
+        let Some(output) = inner
+            .outputs
+            .iter()
+            .find(|output| output.key == key)
+            .cloned()
+        else {
+            return Err(format!("no output named {key:?}"));
+        };
+        let mut trim = inner.trims.get(key).copied().unwrap_or_default();
+        if let Some(bass) = bass {
+            trim.bass = bass.clamp(-TRIM_MAX, TRIM_MAX);
+        }
+        if let Some(treble) = treble {
+            trim.treble = treble.clamp(-TRIM_MAX, TRIM_MAX);
+        }
+        inner.trims.insert(key.to_string(), trim);
+        save(&inner)?;
+        apply(&output, inner.profile, trim)?;
     }
-    if let Some(treble) = treble {
-        trim.treble = treble.clamp(-TRIM_MAX, TRIM_MAX);
-    }
-    inner.trims.insert(key.to_string(), trim);
-    save(&inner)?;
-    apply(&output, inner.profile, trim)
+    crate::host::fx::release_equaliser()
 }
 
 #[cfg(test)]

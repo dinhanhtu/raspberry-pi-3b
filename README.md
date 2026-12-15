@@ -266,7 +266,11 @@ audio panel:
 Reverb and Enhance are LADSPA plugins in one ALSA `ladspa` PCM. libasound cannot
 stack that on the equaliser (itself a LADSPA stage: a crash, or "Slave PCM not
 usable"), so while either is on it replaces the equaliser: the sound profile and
-tone trims are bypassed, and Off brings them back. Spatial keeps the equaliser.
+tone trims are bypassed, and Off brings them back. The last choice wins: picking
+a sound profile or moving a tone trim turns Reverb and Enhance off, and picking
+Reverb or Enhance leaves no profile selected. Reverb and Enhance share the one
+`ladspa` PCM, so they stay on together, and Spatial works with every other
+effect, the equaliser included.
 Enhance scales the signal down a little for headroom, through the same matrix.
 
 The effects are written into `asound.conf` (first line `# pi-dash fx: reverb=hall
