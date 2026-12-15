@@ -50,6 +50,16 @@ pub mod audio {
         Profile::from_id(id).ok_or_else(|| format!("no profile named {id:?}"))
     }
 
+    /// The AirPlay boost step to give, which must exist.
+    pub fn boost(choice: Option<&str>) -> Result<String, String> {
+        let choice = choice.ok_or_else(|| "no boost chosen".to_string())?;
+        crate::host::boost::STEPS
+            .iter()
+            .any(|step| step.id == choice)
+            .then(|| choice.to_string())
+            .ok_or_else(|| format!("no boost named {choice:?}"))
+    }
+
     /// One effect and the setting to give it, both of which must exist.
     pub fn fx(effect: Option<&str>, choice: Option<&str>) -> Result<(String, String), String> {
         let effect = effect.ok_or_else(|| "no effect chosen".to_string())?;

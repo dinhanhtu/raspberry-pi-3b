@@ -281,6 +281,13 @@ change reopens the delay stage and restarts MPD (its state file restores the
 queue and position, with a gap of a second or two); an AirPlay session picks it
 up when the next one starts. A hand-written `asound.conf` is never overwritten.
 
+**AirPlay Boost** (Off / +6 / +10 / +14 dB) adds gain to AirPlay only, since the
+sender's volume can only turn it down. The router applies it to the capture,
+for the card and every speaker, through a look-ahead limiter (about 3 ms of
+delay, ceiling 0.98 of full scale) so boosted peaks are turned down rather than
+clipped. It is saved in `boost.conf`; Off is bit-exact and adds no delay. A
+calibration chirp is never boosted.
+
 While a sender session is up, AirPlay owns the outputs: the delay stage lets
 the card go and MPD is stopped, so the A2DP transport is free. When the session
 ends, both go back to MPD. A sink never blocks the router — each keeps at most

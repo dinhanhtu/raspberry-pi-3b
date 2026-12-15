@@ -54,6 +54,7 @@ pub fn prepare(cfg: &Config) {
         .map(|entry| host::airplay::label(entry))
         .collect();
     host::sinks::start(labels, &cfg.state_dir.join("sinks.conf"));
+    host::boost::start(&cfg.state_dir.join("boost.conf"));
     // AirPlay plays to both speakers through the loopback the receiver writes
     // into; nothing else in the process knows about it.
     host::airplay::start(host::airplay::Route {

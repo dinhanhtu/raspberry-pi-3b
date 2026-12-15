@@ -105,6 +105,14 @@ pub struct ProfileForm {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct BoostForm {
+    #[serde(default)]
+    pub choice: Option<String>,
+    #[serde(default)]
+    pub next: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct FxForm {
     #[serde(default)]
     pub effect: Option<String>,

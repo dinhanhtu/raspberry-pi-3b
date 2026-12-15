@@ -108,6 +108,17 @@ pub async fn fx(Form(form): Form<forms::FxForm>) -> Response {
     reply::flash(&target, "/", outcome)
 }
 
+/// The gain AirPlay gets on top of the sender's volume.
+pub async fn boost(Form(form): Form<forms::BoostForm>) -> Response {
+    let target = reply::target(form.next.as_deref(), "/");
+    let choice = match rules::boost(form.choice.as_deref()) {
+        Ok(choice) => choice,
+        Err(err) => return reply::flash(&target, "/", Err(err)),
+    };
+    let outcome = crate::host::boost::set(&choice);
+    reply::flash(&target, "/", outcome)
+}
+
 /// One output's bass and treble, on top of the profile.
 pub async fn trim(Form(form): Form<forms::ToneForm>) -> Response {
     let target = reply::target(form.next.as_deref(), "/");

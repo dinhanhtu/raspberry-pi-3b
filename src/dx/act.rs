@@ -44,6 +44,7 @@ pub fn routes() -> Router<FullstackState> {
         .route("/act/audio/profile", post(audio::profile))
         .route("/act/audio/trim", post(audio::trim))
         .route("/act/audio/fx", post(audio::fx))
+        .route("/act/audio/boost", post(audio::boost))
         .route("/act/bluetooth/volume", post(bluetooth::volume))
         .route("/act/bluetooth/power", post(bluetooth::power))
         .route("/act/bluetooth/scan", post(bluetooth::scan))

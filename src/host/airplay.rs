@@ -30,7 +30,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::host::audio::repair_default;
-use crate::host::{avsync, shape, sinks};
+use crate::host::{avsync, boost, shape, sinks};
 
 const CHUNK: usize = 8_192;
 /// A sink may hold this long; past it the sink is behind realtime and frames
@@ -390,6 +390,7 @@ fn session(inner: &Inner, route: &Route, capture: &mut Child) {
     };
     let mut carry: Vec<u8> = Vec::with_capacity(shape::FRAME);
     let mut ring = shape::Ring::default();
+    let mut limiter = boost::Limiter::default();
     let mut wired = Sink::new("default");
     let mut bt: Vec<Sink> = route
         .bt
@@ -437,6 +438,7 @@ fn session(inner: &Inner, route: &Route, capture: &mut Child) {
         if streaming && !pending && (!sender || last_read.elapsed() > NO_DATA) {
             end(&mut wired, &mut bt, inner);
             ring = shape::Ring::default();
+            limiter.reset();
             applied = usize::MAX;
             primed = false;
         }
@@ -484,6 +486,13 @@ fn session(inner: &Inner, route: &Route, capture: &mut Child) {
         inner
             .frames
             .fetch_add((chunk.len() / shape::FRAME) as u64, Ordering::Relaxed);
+        // A chirp burst is a measurement: the phone listens for it at its own
+        // level, so it is never boosted.
+        let chunk = if pending {
+            chunk
+        } else {
+            boosted(&mut limiter, chunk)
+        };
 
         // The wired path takes the stage's delay and level. The Bluetooth
         // sinks do not wait on it: each holds its own delay line, filled from
@@ -511,6 +520,16 @@ fn session(inner: &Inner, route: &Route, capture: &mut Child) {
             sink.feed(&chunk, knobs.frames(), live, inner);
         }
     }
+}
+
+/// The capture with the panel's boost applied, untouched while it is Off.
+fn boosted(limiter: &mut boost::Limiter, chunk: Vec<u8>) -> Vec<u8> {
+    let step = boost::current();
+    if step.db <= 0.0 {
+        limiter.reset();
+        return chunk;
+    }
+    limiter.process(&chunk, boost::linear(step.db))
 }
 
 /// The wired path's bytes for this pass: the capture held back by the stage's

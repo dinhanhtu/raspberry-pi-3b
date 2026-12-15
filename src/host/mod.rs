@@ -6,6 +6,7 @@ pub mod airplay;
 pub mod audio;
 pub mod avsync;
 pub mod bluetooth;
+pub mod boost;
 // The run's state and the chirp files it streams. The correlator the phone's
 // take needs lives in `crate::chirp`, shared with the wasm client, which is
 // what runs it: the server only recomputes the median to check a posted take.

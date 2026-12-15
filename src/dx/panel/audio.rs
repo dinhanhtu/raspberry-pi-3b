@@ -387,6 +387,18 @@ fn Card(
                     span { " {frames} frames so far." }
                 }
             }
+            if !airplay.boost.options.is_empty() {
+                Choices {
+                    label: "Boost",
+                    title: airplay.boost.hint.clone(),
+                    action: "/act/audio/boost",
+                    field: "choice",
+                    extra: None,
+                    current: airplay.boost.current.clone(),
+                    options: airplay.boost.options.clone(),
+                    path: path.clone(),
+                }
+            }
             for link in &airplay.bt {
                 SinkRow {
                     key: "{link.label}",
@@ -1050,6 +1062,16 @@ fn one_of_every_row() -> Read<AudioRead> {
                 },
             ],
             frames: 42,
+            boost: crate::dx::read::audio::EffectRead {
+                key: "boost".to_string(),
+                label: "Boost".to_string(),
+                hint: "Gain on top of the iPad's volume".to_string(),
+                current: "off".to_string(),
+                options: vec![
+                    crate::dx::read::audio::ChoiceRead { id: "off".to_string(), label: "Off".to_string() },
+                    crate::dx::read::audio::ChoiceRead { id: "10".to_string(), label: "+10 dB".to_string() },
+                ],
+            },
             ..Airplay::default()
         },
         sinks: vec![

@@ -222,7 +222,8 @@ const JSON_ANSWERS: [&str; 7] = [
 
 /// The routes whose rule refuses a body with nothing in it, so posting one is
 /// an answer and no action: every field they read is required.
-const REFUSES_EMPTY: [&str; 16] = [
+const REFUSES_EMPTY: [&str; 17] = [
+    "/act/audio/boost",
     "/act/audio/card",
     "/act/audio/delay",
     "/act/audio/level",
@@ -351,7 +352,12 @@ const SPEAKER_LEVEL_FIELDS: [&str; 2] = ["control", "level"];
 /// What the audio panel gained after the capture: the sound profile and each
 /// output's bass and treble. The capture cannot hold them, so the gate lists
 /// them and the panel is held to posting exactly these beyond the capture.
-const TONE_FORMS: [&str; 3] = ["/act/audio/profile", "/act/audio/fx", "/act/audio/trim"];
+const TONE_FORMS: [&str; 4] = [
+    "/act/audio/profile",
+    "/act/audio/fx",
+    "/act/audio/trim",
+    "/act/audio/boost",
+];
 const TONE_FIELDS: [&str; 6] = ["profile", "effect", "choice", "output", "bass", "treble"];
 
 /// The Wi-Fi page's own controls. Only the scan is listed: the disconnect form
@@ -753,7 +759,7 @@ async fn the_system_page_is_the_page_the_fixture_recorded() {
     );
     for action in posted(&answer.body) {
         assert!(
-            recorded.contains(&action),
+            recorded.contains(&action) || TONE_FORMS.contains(&action.as_str()),
             "/system posts to {action}, which the capture never did"
         );
     }

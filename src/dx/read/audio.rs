@@ -68,6 +68,8 @@ pub struct Airplay {
     pub bt: Vec<Link>,
     pub frames: u64,
     pub error: Option<String>,
+    /// The gain added on top of the sender's volume, as a segmented choice.
+    pub boost: EffectRead,
 }
 
 /// One speaker's knobs, keyed by the label the panel shows.
@@ -273,6 +275,19 @@ mod from_host {
                     .collect(),
                 frames: status.frames,
                 error: status.error,
+                boost: EffectRead {
+                    key: "boost".to_string(),
+                    label: "Boost".to_string(),
+                    hint: "Gain on top of the iPad's volume; a limiter keeps loud passages from clipping".to_string(),
+                    current: crate::host::boost::current().id.to_string(),
+                    options: crate::host::boost::STEPS
+                        .iter()
+                        .map(|step| ChoiceRead {
+                            id: step.id.to_string(),
+                            label: step.label.to_string(),
+                        })
+                        .collect(),
+                },
             }
         }
     }
