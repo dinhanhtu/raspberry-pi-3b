@@ -1,0 +1,11 @@
+.gradle/
+build/
+app/build/
+local.properties
+.sdk
+*.jks
+*.keystore
+# the Java language server's Eclipse files
+.project
+.settings/
+.classpath

@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Pi</string>
+    <string name="looking">Looking for the Pi…\nTap to try again.</string>
+</resources>

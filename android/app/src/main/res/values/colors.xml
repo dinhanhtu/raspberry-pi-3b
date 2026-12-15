@@ -1,0 +1,5 @@
+<resources>
+    <!-- the dashboard's own page colours (style.css, the bg variable), so the bars and the first paint match the page -->
+    <color name="bg">#FFEAF0F2</color>
+    <color name="fg">#FF1B2630</color>
+</resources>
