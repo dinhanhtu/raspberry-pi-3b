@@ -241,8 +241,9 @@ the wired one, and an ALSA `multi` cannot hold one branch back.
 ### Sound profiles and tone
 
 Music / Movie / Night is one ten-band curve for every output, and each output
-(the wired card, each Bluetooth speaker) adds its own bass and treble trim of
-up to 10 dB on top. It is the ALSA `equal` plugin (`libasound2-plugin-equal`,
+(the wired card, each Bluetooth speaker) adds its own sub-bass (31-63 Hz) and
+super-treble (16 kHz) trim of up to 10 dB on top; the bands between are the
+profile's alone. It is the ALSA `equal` plugin (`libasound2-plugin-equal`,
 the CAPS `Eq10` plugin; `deploy.sh` installs it): `asound.conf`'s default
 goes through `pidash_eq_card`, and every Bluetooth output through
 `pidash_eq:<mac>` (`deploy/alsa-pi-dash-eq.conf`), so MPD and the AirPlay router

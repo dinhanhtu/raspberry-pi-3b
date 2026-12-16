@@ -720,7 +720,7 @@ fn Choices(
     }
 }
 
-/// One output's bass and treble as steppers: each press is one dB and goes out
+/// One output's sub bass and super treble as steppers: each press is one dB and goes out
 /// at once, so there is no draft to hold - the answer is the number. Nothing is
 /// drawn when the equaliser is not installed or the output has no trims.
 #[component]
@@ -736,8 +736,8 @@ fn ToneRows(tone: ToneRead, output: String, path: String) -> Element {
     }
     let max = tone.max_trim;
     let rows = [
-        ("bass", "Bass", trim.bass),
-        ("treble", "Treble", trim.treble),
+        ("bass", "Sub bass", trim.bass),
+        ("treble", "Super treble", trim.treble),
     ];
     rsx! {
         for (field , label , heard) in rows {
@@ -746,7 +746,7 @@ fn ToneRows(tone: ToneRead, output: String, path: String) -> Element {
                 let key = format!("trim:{output}:{field}");
                 let value = held.show(&key, &heard.to_string()).parse().unwrap_or(heard);
                 rsx! {
-            div { key: "{field}", class: "row tone", title: "Added to the sound profile for this output",
+            div { key: "{field}", class: "row tone", title: "Added to the sound profile for this output: sub bass is 31-63 Hz, super treble is 16 kHz",
                 span { class: "lbl", "{label}" }
                 for (step , sign , enabled) in [(-1_i8, "\u{2212}", value > -max), (1, "+", value < max)] {
                     form {

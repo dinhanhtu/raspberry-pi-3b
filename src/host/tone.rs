@@ -8,9 +8,11 @@
 // gains in a small file the plugin maps, so a change here moves the sound of a
 // player that is already running - nothing reopens.
 //
-// A profile is one curve for every output; each output then adds its own bass
-// and treble trim on top, which is how one Bluetooth speaker that is thin or
-// boomy is corrected without touching the others.
+// A profile is one curve for every output; each output then adds its own trim
+// on top, which is how one Bluetooth speaker that is thin or boomy is corrected
+// without touching the others. The trims are the two ends only: the "bass" trim
+// is the sub bass (31 and 63 Hz) and the "treble" trim the super treble
+// (16 kHz). The bands between belong to the profile alone.
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -26,7 +28,7 @@ pub const EQ_DIR: &str = "/var/lib/pi-dash/eq";
 /// The key of the wired card's trims; a speaker's key is its sink label.
 pub const CARD: &str = "card";
 
-/// The largest bass or treble trim, in dB either way.
+/// The largest sub-bass or super-treble trim, in dB either way.
 pub const TRIM_MAX: i8 = 10;
 
 /// The plugin's control names, lowest band first.
@@ -48,9 +50,11 @@ const BANDS: [&str; 10] = [
 const UNITY: f32 = 62.0;
 const DB_PER_STEP: f32 = 0.72;
 
-/// How strongly each band follows the bass and the treble trim.
-const BASS: [f32; 10] = [1.0, 1.0, 1.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
-const TREBLE: [f32; 10] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 1.0, 1.0];
+/// How strongly each band follows the sub-bass and the super-treble trim. Only
+/// the lowest two and the highest band move: a band of the EQ is about an
+/// octave wide, so its own neighbours already feel the skirt.
+const BASS: [f32; 10] = [1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+const TREBLE: [f32; 10] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Profile {
@@ -96,7 +100,7 @@ impl Profile {
     }
 }
 
-/// One output's bass and treble, in dB.
+/// One output's sub-bass (`bass`) and super-treble (`treble`) trim, in dB.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Trim {
     pub bass: i8,
@@ -400,8 +404,9 @@ mod tests {
             },
         );
         assert_eq!(bassy[0], flat[0] - 6.0);
-        assert_eq!(bassy[3], flat[3] - 3.0);
-        assert_eq!(bassy[5], flat[5]);
+        assert_eq!(bassy[1], flat[1] - 6.0);
+        assert_eq!(bassy[2], flat[2], "125 Hz is bass, not sub bass");
+        assert_eq!(bassy[3], flat[3]);
         let bright = gains(
             Profile::Night,
             Trim {
@@ -410,7 +415,8 @@ mod tests {
             },
         );
         assert_eq!(bright[9], flat[9] - 4.0);
-        assert_eq!(bright[7], flat[7] - 2.0);
+        assert_eq!(bright[8], flat[8], "8 kHz is treble, not super treble");
+        assert_eq!(bright[7], flat[7]);
         assert_eq!(bright[2], flat[2]);
     }
 
