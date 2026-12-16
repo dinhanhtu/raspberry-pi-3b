@@ -11,7 +11,7 @@
 
 use dioxus::prelude::*;
 
-use crate::dx::debounce::{SETTLE_MS, use_debounce};
+use crate::dx::debounce::{VOLUME_SETTLE_MS, use_debounce};
 use crate::dx::draft::Draft;
 use crate::dx::flash::{FlashSlot, settle};
 use crate::dx::held::Held;
@@ -215,7 +215,7 @@ pub fn Volume(volume: i64, level: Signal<Draft<i64>>, path: String) -> Element {
                     let value = evt.value().parse().unwrap_or(0);
                     level.with_mut(|draft| draft.edited(value));
                     let path = input_path.clone();
-                    debounce.after(SETTLE_MS, move || send_level(level, path, nudge, slot));
+                    debounce.after(VOLUME_SETTLE_MS, move || send_level(level, path, nudge, slot));
                 },
             }
             input { r#type: "hidden", name: "next", value: "{path}" }

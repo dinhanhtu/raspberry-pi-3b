@@ -12,6 +12,10 @@ use crate::dx::timer;
 /// How long a slider rests before its value is sent.
 pub const SETTLE_MS: u32 = 350;
 
+/// How long a volume slider rests before its level is sent: short, because the
+/// reader is listening for the change.
+pub const VOLUME_SETTLE_MS: u32 = 120;
+
 /// One control's pending send. Each `after` supersedes the one before it.
 #[derive(Clone, Copy)]
 pub struct Debounce {

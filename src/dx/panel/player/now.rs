@@ -129,8 +129,12 @@ fn Card(
     let playing = player.state == "play";
     let tone = if playing { "good" } else { "warn" };
     let duration = player.duration.max(0.0);
+    // The slider's own value: the reader's while a drag is unsent, and the one
+    // just sent until the Pi's answer replaces it. The bar and the clock follow
+    // it, so a seek is drawn where the reader put it, not where the last poll was.
+    let seconds = if jumping { 0.0 } else { *seek.read().show() };
     let progress = if duration > 0.0 {
-        (player.elapsed / duration * 100.0).clamp(0.0, 100.0)
+        (seconds / duration * 100.0).clamp(0.0, 100.0)
     } else {
         0.0
     };
@@ -145,14 +149,13 @@ fn Card(
         ("", date) => date.to_string(),
         (album, date) => format!("{album} ({date})"),
     };
+    // The badge says the number the slider holds, so a drag reads out as it goes.
     let volume_label = if player.volume >= 0 {
-        format!("MPD {}", player.volume)
+        format!("MPD {}", *level.read().show())
     } else {
         "MPD –".to_string()
     };
     let cover = cover_src(&player);
-    // The slider's own value: the reader's while a drag is unsent.
-    let seconds = if jumping { 0.0 } else { *seek.cloned().show() };
     let max = duration.round().max(1.0);
 
     rsx! {
@@ -182,7 +185,7 @@ fn Card(
             div { style: "margin-top:14px",
                 div { class: "bar", i { style: "width:{progress:.1}%" } }
                 div { class: "times",
-                    span { class: "mono", "{format::duration(player.elapsed)}" }
+                    span { class: "mono", "{format::duration(seconds)}" }
                     span { class: "mono", "{format::duration(duration)}" }
                 }
             }
@@ -205,6 +208,11 @@ fn Card(
                     oninput: move |evt| {
                         let value = evt.value().parse().unwrap_or(0.0);
                         seek.with_mut(|draft| draft.edited(value));
+                    },
+                    // Letting go sends it: the button is still there for a
+                    // browser without the client.
+                    onchange: move |evt| {
+                        on_seek.call(evt.value().parse().unwrap_or(0.0));
                     },
                 }
                 button { class: "tiny", "Seek" }
