@@ -210,51 +210,46 @@ struct Inner {
 
 static INNER: OnceLock<Mutex<Inner>> = OnceLock::new();
 
-/// `profile<TAB>id`, then `trim<TAB>key<TAB>bass<TAB>treble` per output.
-pub fn render(profile: Profile, trims: &BTreeMap<String, Trim>) -> String {
-    let mut text = format!("profile\t{}\n", profile.id());
+/// `trim<TAB>key<TAB>bass<TAB>treble` per output. The profile is not saved: the
+/// Pi starts on Music every time, and the trims are the speaker corrections
+/// that outlast a reboot.
+pub fn render(trims: &BTreeMap<String, Trim>) -> String {
+    let mut text = String::new();
     for (key, trim) in trims {
         text.push_str(&format!("trim\t{key}\t{}\t{}\n", trim.bass, trim.treble));
     }
     text
 }
 
-/// Unknown or malformed lines are dropped, as the other knob files do.
-pub fn parse(text: &str) -> (Profile, BTreeMap<String, Trim>) {
-    let mut profile = Profile::default();
+/// Unknown or malformed lines are dropped, as the other knob files do - a
+/// `profile` line left by an older file included.
+pub fn parse(text: &str) -> BTreeMap<String, Trim> {
     let mut trims = BTreeMap::new();
     for line in text.lines() {
         let mut parts = line.split('\t');
-        match parts.next() {
-            Some("profile") => {
-                if let Some(found) = parts.next().and_then(|id| Profile::from_id(id.trim())) {
-                    profile = found;
-                }
+        if parts.next() == Some("trim") {
+            let key = parts.next().map(str::trim).unwrap_or_default();
+            let bass = parts.next().and_then(|v| v.trim().parse::<i8>().ok());
+            let treble = parts.next().and_then(|v| v.trim().parse::<i8>().ok());
+            if let (false, Some(bass), Some(treble)) = (key.is_empty(), bass, treble) {
+                trims.insert(
+                    key.to_string(),
+                    Trim {
+                        bass: bass.clamp(-TRIM_MAX, TRIM_MAX),
+                        treble: treble.clamp(-TRIM_MAX, TRIM_MAX),
+                    },
+                );
             }
-            Some("trim") => {
-                let key = parts.next().map(str::trim).unwrap_or_default();
-                let bass = parts.next().and_then(|v| v.trim().parse::<i8>().ok());
-                let treble = parts.next().and_then(|v| v.trim().parse::<i8>().ok());
-                if let (false, Some(bass), Some(treble)) = (key.is_empty(), bass, treble) {
-                    trims.insert(
-                        key.to_string(),
-                        Trim {
-                            bass: bass.clamp(-TRIM_MAX, TRIM_MAX),
-                            treble: treble.clamp(-TRIM_MAX, TRIM_MAX),
-                        },
-                    );
-                }
-            }
-            _ => {}
         }
     }
-    (profile, trims)
+    trims
 }
 
-/// Load the saved profile and trims, and put every output's bands where they
-/// say. Run before the player starts, so the first note is already shaped.
+/// Load the saved trims, and put every output's bands on the Music profile with
+/// them. Run before the player starts, so the first note is already shaped.
 pub fn start(file: &Path, outputs: Vec<Output>) {
-    let (profile, mut trims) = std::fs::read_to_string(file)
+    let profile = Profile::default();
+    let mut trims = std::fs::read_to_string(file)
         .map(|text| parse(&text))
         .unwrap_or_default();
     trims.retain(|key, _| outputs.iter().any(|output| &output.key == key));
@@ -309,7 +304,7 @@ fn save(inner: &Inner) -> Result<(), String> {
     if let Some(parent) = inner.file.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    std::fs::write(&inner.file, render(inner.profile, &inner.trims))
+    std::fs::write(&inner.file, render(&inner.trims))
         .map_err(|err| format!("{}: {err}", inner.file.display()))
 }
 
@@ -446,10 +441,10 @@ mod tests {
                 treble: 4,
             },
         );
-        let text = render(Profile::Night, &trims);
-        assert_eq!(parse(&text), (Profile::Night, trims));
-        let (profile, trims) = parse("profile\tdisco\ntrim\tHOCO\tx\t1\ntrim\tFosi\t99\t-99\n\n");
-        assert_eq!(profile, Profile::Music);
+        let text = render(&trims);
+        assert_eq!(parse(&text), trims);
+        // An old file still carries a profile line; it is not believed.
+        let trims = parse("profile\tnight\ntrim\tHOCO\tx\t1\ntrim\tFosi\t99\t-99\n\n");
         assert_eq!(
             trims.get("Fosi"),
             Some(&Trim {

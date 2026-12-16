@@ -250,7 +250,8 @@ goes through `pidash_eq_card`, and every Bluetooth output through
 play through it and a change moves a running stream. Each curve is shifted down
 until no band boosts, so a profile trades loudness for shape and never clips.
 Without the plugin the panel hides the controls and `asound.conf` stays the
-plain card pin. State is `/var/lib/pi-dash/tone.conf`; band files are in
+plain card pin. The Pi starts on Music after every reboot; only the per-output
+trims are kept, in `/var/lib/pi-dash/tone.conf`. Band files are in
 `/var/lib/pi-dash/eq/`.
 
 Three effects sit in front of every output, each a segmented choice in the
