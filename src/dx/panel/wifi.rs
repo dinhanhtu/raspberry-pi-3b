@@ -16,6 +16,7 @@ use dioxus::prelude::*;
 
 use crate::dx::api;
 use crate::dx::flash::{FlashSlot, settle};
+use crate::dx::held::{Held, Press};
 use crate::dx::nudge::Nudge;
 use crate::dx::poll;
 use crate::dx::post;
@@ -47,13 +48,17 @@ pub fn Wifi() -> Element {
 fn Panels(read: Read<WifiRead>, path: String) -> Element {
     let slot = use_context::<FlashSlot>();
     let nudge = use_context::<Nudge>();
+    let held = use_context::<Held>();
     let error = read.error.clone();
     let WifiRead { status, scanned } = read.value;
+    // The link and the scan button draw the press, not the last poll.
+    let state = held.show("wifi:link", &status.state);
+    let scan_label = held.show("wifi:scan", "Scan networks");
     let ssid = status
         .ssid
         .clone()
         .unwrap_or_else(|| "not connected".to_string());
-    let connected = status.state == "connected";
+    let connected = state == "connected";
     let signal = status.signal.unwrap_or(0);
     let percent = format::signal_percent(signal);
     let meter_tone = if percent > 60.0 {
@@ -77,7 +82,7 @@ fn Panels(read: Read<WifiRead>, path: String) -> Element {
             div { class: "spread",
                 h2 { "Wi-Fi" }
                 span { class: "row",
-                    span { class: "badge {state_tone}", "{status.state}" }
+                    span { class: "badge {state_tone}", "{state}" }
                     span { class: "badge", "{status.device}" }
                 }
             }
@@ -109,12 +114,14 @@ fn Panels(read: Read<WifiRead>, path: String) -> Element {
                         let path = path.clone();
                         move |evt: MouseEvent| {
                             evt.prevent_default();
+                            let press = held.ask("wifi:link", "disconnected");
                             send_fields(
                                 "/act/wifi/disconnect",
                                 vec![],
                                 path.clone(),
                                 nudge,
                                 slot,
+                                Some(press),
                             );
                         }
                     },
@@ -131,17 +138,19 @@ fn Panels(read: Read<WifiRead>, path: String) -> Element {
                     let path = path.clone();
                     move |evt: MouseEvent| {
                         evt.prevent_default();
+                        let press = held.ask("wifi:scan", "Scanning…");
                         send_fields(
                             "/act/wifi/scan",
                             vec![("scan", "1".to_string())],
                             path.clone(),
                             nudge,
                             slot,
+                            Some(press),
                         );
                     }
                 },
                 input { r#type: "hidden", name: "next", value: "{path}" }
-                button { r#type: "submit", class: "tiny", name: "scan", value: "1", "Scan networks" }
+                button { r#type: "submit", class: "tiny", name: "scan", value: "1", "{scan_label}" }
             }
         }
         section { class: "card full",
@@ -170,6 +179,9 @@ fn Panels(read: Read<WifiRead>, path: String) -> Element {
 fn JoinRow(network: Network, path: String) -> Element {
     let slot = use_context::<FlashSlot>();
     let nudge = use_context::<Nudge>();
+    let held = use_context::<Held>();
+    let join_key = format!("wifi:join:{}", network.ssid);
+    let join_label = held.show(&join_key, "Connect");
     // The password this row is being typed into. It lives here, so a poll that
     // re-renders the list does not take it back.
     let mut password = use_signal(String::new);
@@ -214,17 +226,20 @@ fn JoinRow(network: Network, path: String) -> Element {
                         if !open {
                             fields.push(("password", password()));
                         }
+                        let press = held.ask(join_key.clone(), "Connecting…");
                         spawn(async move {
                             fields.push(("next", path));
                             let outcome = post::act("/act/wifi/connect", &fields).await;
+                            let good = outcome.good();
                             settle(outcome, nudge, slot);
+                            press.answered(good).await;
                         });
                     }
                 },
                 input { r#type: "hidden", name: "ssid", value: "{ssid}" }
                 input { r#type: "hidden", name: "next", value: "{path}" }
                 if open {
-                    button { r#type: "submit", class: "tiny", "Connect" }
+                    button { r#type: "submit", class: "tiny", "{join_label}" }
                 } else {
                     input {
                         r#type: "password",
@@ -234,7 +249,7 @@ fn JoinRow(network: Network, path: String) -> Element {
                         value: "{typed}",
                         oninput: move |evt: FormEvent| password.set(evt.value()),
                     }
-                    button { r#type: "submit", class: "tiny", "Connect" }
+                    button { r#type: "submit", class: "tiny", "{join_label}" }
                 }
             }
         }
@@ -260,6 +275,7 @@ pub(crate) fn rendered_panel() -> String {
 fn Harness(read: Read<WifiRead>) -> Element {
     FlashSlot::provide(crate::format::Flash::default());
     Nudge::provide();
+    Held::provide();
     rsx! {
         Panels { read, path: "/wifi".to_string() }
     }
@@ -310,11 +326,16 @@ fn send_fields(
     path: String,
     nudge: Nudge,
     slot: FlashSlot,
+    press: Option<Press>,
 ) {
     spawn(async move {
         let mut sent = fields;
         sent.push(("next", path));
         let outcome = post::act(action, &sent).await;
+        let good = outcome.good();
         settle(outcome, nudge, slot);
+        if let Some(press) = press {
+            press.answered(good).await;
+        }
     });
 }

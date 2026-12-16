@@ -17,10 +17,26 @@ use crate::dx::flash::{FlashSlot, settle};
 use crate::dx::icons::Icon;
 use crate::dx::nudge::Nudge;
 use crate::dx::post;
+use crate::dx::timer;
+
+/// How long a press is believed before the Pi's own answer is: a track that
+/// cannot start (an empty queue) must not leave the button lying.
+const HOLD_MS: u32 = 3000;
+
+/// A press the page shows before the Pi has answered: the state the reader had
+/// (`from`) and the one the press asks for (`to`). It holds only while the
+/// player still reports `from`, so the Pi's answer replaces it without a reset.
+type Asked = Signal<Option<(bool, bool)>>;
 
 /// The transport: previous, play/pause, stop, next.
 #[component]
 pub fn Transport(playing: bool, path: String) -> Element {
+    let asked: Asked = use_signal(|| None);
+    let actual = playing;
+    let playing = match asked() {
+        Some((from, to)) if from == actual => to,
+        _ => actual,
+    };
     let transport = if playing { "pause" } else { "play" };
     // The reader a screen reader announces says what the press does, in the
     // same voice as the three beside it.
@@ -31,16 +47,18 @@ pub fn Transport(playing: bool, path: String) -> Element {
             action: "/act/player/command",
             class: "transport",
             onsubmit: move |evt: FormEvent| evt.prevent_default(),
-            Command { command: "previous", icon: "previous", aria: "Previous", path: path.clone() }
+            Command { command: "previous", icon: "previous", aria: "Previous", path: path.clone(), actual, asked }
             Command {
                 command: transport,
                 icon: transport,
                 aria: named,
                 class: "primary play",
                 path: path.clone(),
+                actual,
+                asked,
             }
-            Command { command: "stop", icon: "stop", aria: "Stop", path: path.clone() }
-            Command { command: "next", icon: "next", aria: "Next", path: path.clone() }
+            Command { command: "stop", icon: "stop", aria: "Stop", path: path.clone(), actual, asked }
+            Command { command: "next", icon: "next", aria: "Next", path: path.clone(), actual, asked }
             input { r#type: "hidden", name: "next", value: "{path}" }
         }
     }
@@ -55,6 +73,8 @@ fn Command(
     aria: String,
     #[props(default)] class: String,
     path: String,
+    actual: bool,
+    asked: Asked,
 ) -> Element {
     let slot = use_context::<FlashSlot>();
     let nudge = use_context::<Nudge>();
@@ -69,13 +89,33 @@ fn Command(
                 evt.prevent_default();
                 let command = command.clone();
                 let path = path.clone();
+                // The icon moves on the press; the Pi is told after.
+                let target = match command.as_str() {
+                    "play" => Some(true),
+                    "pause" | "stop" => Some(false),
+                    _ => None,
+                };
+                let press = target.map(|to| (actual, to));
+                if press.is_some() {
+                    asked.set(press);
+                }
                 spawn(async move {
                     let outcome = post::act(
                         "/act/player/command",
                         &[("command", command), ("next", path)],
                     )
                     .await;
+                    let good = outcome.good();
                     settle(outcome, nudge, slot);
+                    if press.is_some() {
+                        if good {
+                            timer::millis(HOLD_MS).await;
+                        }
+                        // A later press owns the slot now; leave its answer be.
+                        if *asked.peek() == press {
+                            asked.set(None);
+                        }
+                    }
                 });
             },
             Icon { name: icon }

@@ -10,6 +10,7 @@ use dioxus::prelude::*;
 use super::api;
 use super::assets;
 use super::flash::{Banner, FlashSlot};
+use super::held::Held;
 use super::icons::Icon;
 use super::nudge::Nudge;
 use super::routes::Route;
@@ -43,6 +44,7 @@ pub fn Shell() -> Element {
     // The line starts from the URL this page was requested with, so a landed
     // `303` says what happened in the markup the server sends.
     Nudge::provide();
+    Held::provide();
     let query = use_server_future(api::page_query)?;
     let landed = query()
         .and_then(std::result::Result::ok)

@@ -14,6 +14,7 @@ use dioxus::prelude::*;
 
 use crate::dx::api;
 use crate::dx::flash::{FlashSlot, settle};
+use crate::dx::held::{Held, Press};
 use crate::dx::nudge::Nudge;
 use crate::dx::poll;
 use crate::dx::post;
@@ -44,24 +45,24 @@ pub fn Bluetooth() -> Element {
 fn Card(read: Read<BluetoothRead>, path: String) -> Element {
     let slot = use_context::<FlashSlot>();
     let nudge = use_context::<Nudge>();
+    let held = use_context::<Held>();
     let error = read.error.clone();
     let BluetoothRead { status } = read.value;
 
     let controller = status.controller;
+    // The adapter's power and the scan button draw the press, not the last poll.
+    let powered = held.flag("bluetooth:power", controller.powered);
+    let scan_label = held.show("bluetooth:scan", "Scan");
     let adapter = if controller.name.is_empty() {
         "no adapter".to_string()
     } else {
         controller.name.clone()
     };
     let adapter_tone = if controller.available { "good" } else { "bad" };
-    let power_state = if controller.powered { "powered" } else { "off" };
-    let power_tone = if controller.powered { "good" } else { "warn" };
-    let power_target = if controller.powered { "0" } else { "1" };
-    let power_label = if controller.powered {
-        "Power off"
-    } else {
-        "Power on"
-    };
+    let power_state = if powered { "powered" } else { "off" };
+    let power_tone = if powered { "good" } else { "warn" };
+    let power_target = if powered { "0" } else { "1" };
+    let power_label = if powered { "Power off" } else { "Power on" };
     // The scan length the reader picked. A select keeps its own value in the
     // browser only until the next render, so the choice is held here.
     let mut seconds = use_signal(|| "10".to_string());
@@ -101,12 +102,14 @@ fn Card(read: Read<BluetoothRead>, path: String) -> Element {
                             let path = path.clone();
                             move |evt: MouseEvent| {
                                 evt.prevent_default();
+                                let press = held.ask("bluetooth:power", power_target);
                                 send_fields(
                                     "/act/bluetooth/power",
                                     vec![("on", power_target.to_string())],
                                     path.clone(),
                                     nudge,
                                     slot,
+                                    Some(press),
                                 );
                             }
                         },
@@ -132,16 +135,18 @@ fn Card(read: Read<BluetoothRead>, path: String) -> Element {
                             move |evt: MouseEvent| {
                                 evt.prevent_default();
                                 let length = seconds();
+                                let press = held.ask("bluetooth:scan", "Scanning…");
                                 send_fields(
                                     "/act/bluetooth/scan",
                                     vec![("seconds", length)],
                                     path.clone(),
                                     nudge,
                                     slot,
+                                    Some(press),
                                 );
                             }
                         },
-                        "Scan"
+                        "{scan_label}"
                     }
                 }
             }
@@ -149,7 +154,7 @@ fn Card(read: Read<BluetoothRead>, path: String) -> Element {
                 p { class: "empty", "No devices known. Power on the adapter and scan." }
             } else {
                 ul { class: "list", style: "margin-top:8px",
-                    for device in status.devices {
+                    for device in status.devices.into_iter().filter(|device| !held.flag(&device_key(&device.mac, "gone"), false)) {
                         li { key: "{device.mac}",
                             DeviceRow { device, path: path.clone() }
                         }
@@ -164,6 +169,13 @@ fn Card(read: Read<BluetoothRead>, path: String) -> Element {
 /// allows - the same four buttons in the same order as the topcoat panel.
 #[component]
 fn DeviceRow(device: Device, path: String) -> Element {
+    let held = use_context::<Held>();
+    let device = Device {
+        connected: held.flag(&device_key(&device.mac, "connected"), device.connected),
+        paired: held.flag(&device_key(&device.mac, "paired"), device.paired),
+        trusted: held.flag(&device_key(&device.mac, "trusted"), device.trusted),
+        ..device
+    };
     let title = if device.name.is_empty() {
         device.mac.clone()
     } else {
@@ -251,6 +263,11 @@ fn DeviceRow(device: Device, path: String) -> Element {
     }
 }
 
+/// The name one fact about one device is held under.
+fn device_key(mac: &str, field: &str) -> String {
+    format!("bluetooth:{mac}:{field}")
+}
+
 /// One action on one device. The button names itself with `action=<value>`, as
 /// the topcoat form did, and the hydrated press posts that name with the rest.
 #[component]
@@ -263,6 +280,7 @@ fn ActionButton(
 ) -> Element {
     let slot = use_context::<FlashSlot>();
     let nudge = use_context::<Nudge>();
+    let held = use_context::<Held>();
     let class = if danger { "tiny danger" } else { "tiny" };
     rsx! {
         button {
@@ -275,13 +293,28 @@ fn ActionButton(
                 let mac = mac.clone();
                 let path = path.clone();
                 let action = action.to_string();
+                // The device's badges and buttons move on the press.
+                let press = match action.as_str() {
+                    "connect" => Some(("connected", "1")),
+                    "disconnect" => Some(("connected", "0")),
+                    "pair" => Some(("paired", "1")),
+                    "trust" => Some(("trusted", "1")),
+                    "untrust" => Some(("trusted", "0")),
+                    "remove" => Some(("gone", "1")),
+                    _ => None,
+                }
+                .map(|(field, to)| held.ask(device_key(&mac, field), to));
                 spawn(async move {
                     let outcome = post::act(
                         "/act/bluetooth/action",
                         &[("mac", mac), ("action", action), ("next", path)],
                     )
                     .await;
+                    let good = outcome.good();
                     settle(outcome, nudge, slot);
+                    if let Some(press) = press {
+                        press.answered(good).await;
+                    }
                 });
             },
             "{label}"
@@ -343,6 +376,7 @@ fn one_of_every_row() -> Read<BluetoothRead> {
 fn Harness(read: Read<BluetoothRead>) -> Element {
     FlashSlot::provide(crate::format::Flash::default());
     Nudge::provide();
+    Held::provide();
     rsx! {
         Card { read, path: "/bluetooth".to_string() }
     }
@@ -356,11 +390,16 @@ fn send_fields(
     path: String,
     nudge: Nudge,
     slot: FlashSlot,
+    press: Option<Press>,
 ) {
     spawn(async move {
         let mut sent = fields;
         sent.push(("next", path));
         let outcome = post::act(action, &sent).await;
+        let good = outcome.good();
         settle(outcome, nudge, slot);
+        if let Some(press) = press {
+            press.answered(good).await;
+        }
     });
 }

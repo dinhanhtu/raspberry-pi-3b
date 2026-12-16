@@ -14,6 +14,14 @@
 use crate::format::{self, Flash};
 use crate::model::Reply;
 
+/// Sent by the client's own posts. It asks for the outcome alone: following the
+/// 303 would make the Pi render the whole page it names (seconds on a Pi 3B)
+/// only so the client can read the query string off that page's URL.
+pub const FETCH_HEADER: &str = "x-pi-fetch";
+
+/// Where the 303 would have gone, for a post that sent `FETCH_HEADER`.
+pub const LOCATION_HEADER: &str = "x-location";
+
 /// What an action said back.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Outcome {
@@ -80,15 +88,19 @@ pub async fn act(action: &str, fields: &[(&str, String)]) -> Outcome {
 
     let request = match Request::post(action)
         .header("content-type", "application/x-www-form-urlencoded")
+        .header(FETCH_HEADER, "1")
         .body(body(fields))
     {
         Ok(request) => request,
         Err(err) => return Outcome::failed(err.to_string()),
     };
     match request.send().await {
-        // `fetch` follows the 303, so the answer's URL is the page the action
-        // named, carrying the reason it named it with.
-        Ok(response) if response.ok() => Outcome::landed(&response.url()),
+        // The route answers 204 and names the page the 303 would have gone to,
+        // carrying the reason it named it with.
+        Ok(response) if response.ok() => match response.headers().get(LOCATION_HEADER) {
+            Some(landed) => Outcome::landed(&landed),
+            None => Outcome::landed(&response.url()),
+        },
         Ok(response) => Outcome::failed(format!("the Pi answered {}", response.status())),
         Err(err) => Outcome::failed(err.to_string()),
     }

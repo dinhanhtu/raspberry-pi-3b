@@ -10,6 +10,7 @@ use dioxus::prelude::*;
 
 use crate::dx::api;
 use crate::dx::flash::{FlashSlot, settle};
+use crate::dx::held::Held;
 use crate::dx::nudge::Nudge;
 use crate::dx::poll;
 use crate::dx::post;
@@ -39,6 +40,8 @@ pub fn Library() -> Element {
 fn Card(read: Read<LibraryRead>, path: String) -> Element {
     let slot = use_context::<FlashSlot>();
     let nudge = use_context::<Nudge>();
+    let held = use_context::<Held>();
+    let rescan_label = held.show("library:rescan", "Rescan minidlna");
     let LibraryRead { status, folders } = read.value;
     let stats = status.stats;
     let source_tone = if stats.source == "minidlna db" {
@@ -98,14 +101,17 @@ fn Card(read: Read<LibraryRead>, path: String) -> Element {
                     move |evt: FormEvent| {
                         evt.prevent_default();
                         let path = path.clone();
+                        let press = held.ask("library:rescan", "Rescanning…");
                         spawn(async move {
                             let outcome = post::act("/act/library/rescan", &[("next", path)]).await;
+                            let good = outcome.good();
                             settle(outcome, nudge, slot);
+                            press.answered(good).await;
                         });
                     }
                 },
                 input { r#type: "hidden", name: "next", value: "{path}" }
-                button { r#type: "submit", class: "tiny", "Rescan minidlna" }
+                button { r#type: "submit", class: "tiny", "{rescan_label}" }
             }
             h2 { style: "margin-top:18px", "Folders" }
             if folders.is_empty() {
@@ -143,6 +149,7 @@ pub(crate) fn rendered_panel() -> String {
 fn Harness(read: Read<LibraryRead>) -> Element {
     FlashSlot::provide(crate::format::Flash::default());
     Nudge::provide();
+    Held::provide();
     rsx! {
         Card { read, path: "/library".to_string() }
     }

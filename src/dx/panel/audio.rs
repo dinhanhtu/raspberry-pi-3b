@@ -29,6 +29,7 @@ use crate::dx::api;
 use crate::dx::debounce::{SETTLE_MS, use_debounce};
 use crate::dx::draft::Draft;
 use crate::dx::flash::{FlashSlot, settle};
+use crate::dx::held::{Held, Press};
 use crate::dx::nudge::Nudge;
 use crate::dx::panel::dial::DelayDial;
 use crate::dx::poll;
@@ -123,6 +124,7 @@ fn Card(
 ) -> Element {
     let slot = use_context::<FlashSlot>();
     let nudge = use_context::<Nudge>();
+    let held = use_context::<Held>();
     let error = read.error.clone();
     let AudioRead {
         status,
@@ -135,13 +137,22 @@ fn Card(
         tone,
     } = read.value;
 
-    let default_card = status.default_card;
+    // Each button below draws the state its last press asked for until the Pi
+    // has answered, so a tap is seen on the tap.
+    let shown_card = held.show(
+        "card",
+        &status
+            .default_card
+            .map(|index| index.to_string())
+            .unwrap_or_default(),
+    );
     let cards = status.cards;
-    let default_name = default_card
-        .and_then(|index| cards.iter().find(|card| card.index == index))
+    let default_name = cards
+        .iter()
+        .find(|card| card.index.to_string() == shown_card)
         .map(|card| card.name.clone())
         .unwrap_or_else(|| "none detected".to_string());
-    let muted = status.muted.unwrap_or(false);
+    let muted = held.flag("mute", status.muted.unwrap_or(false));
     let mute_target = if muted { "0" } else { "1" };
     let mute_label = if muted { "Unmute" } else { "Mute" };
     let level_value = *level.cloned().show();
@@ -221,7 +232,7 @@ fn Card(
             }
             div { class: "seg", role: "group", "aria-label": "Card output",
                 for card in cards {
-                    if Some(card.index) == default_card {
+                    if card.index.to_string() == shown_card {
                         span { key: "{card.index}", class: "seg-item on", "aria-current": "true", "{card.name}" }
                     } else {
                         form {
@@ -239,12 +250,14 @@ fn Card(
                                     let path = path.clone();
                                     move |evt: MouseEvent| {
                                         evt.prevent_default();
+                                        let press = held.ask("card", index.clone());
                                         send_fields(
                                             "/act/audio/card",
                                             vec![("card", index.clone())],
                                             path.clone(),
                                             nudge,
                                             slot,
+                                            Some(press),
                                         );
                                     }
                                 },
@@ -323,12 +336,14 @@ fn Card(
                                     let path = path.clone();
                                     move |evt: MouseEvent| {
                                         evt.prevent_default();
+                                        let press = held.ask("mute", muted.clone());
                                         send_fields(
                                             "/act/audio/mute",
                                             vec![("muted", muted.clone())],
                                             path.clone(),
                                             nudge,
                                             slot,
+                                            Some(press),
                                         );
                                     }
                                 },
@@ -421,21 +436,25 @@ fn Card(
                             .map(|draft| *draft.show())
                             .unwrap_or_else(|| i64::from(knobs(&sinks, label).delay_ms))
                     },
-                    enabled: knobs(&sinks, &link.label).enabled,
+                    enabled: held.flag(&sink_key(&link.label), knobs(&sinks, &link.label).enabled),
                     max_delay_ms,
                     path: path.clone(),
                     on_toggle: {
                         let label = link.label.clone();
-                        let target = if knobs(&sinks, &label).enabled { "0" } else { "1" };
+                        let key = sink_key(&label);
+                        let on = held.flag(&key, knobs(&sinks, &label).enabled);
+                        let target = if on { "0" } else { "1" };
                         let target = target.to_string();
                         let path = path.clone();
                         move |_: ()| {
+                            let press = held.ask(key.clone(), target.clone());
                             send_fields(
                                 "/act/audio/sink",
                                 vec![("label", label.clone()), ("enabled", target.clone())],
                                 path.clone(),
                                 nudge,
                                 slot,
+                                Some(press),
                             );
                         }
                     },
@@ -500,6 +519,10 @@ fn Card(
                 }
                 p { class: "muted small", "Every speaker the player can reach." }
                 for output in outputs {
+                    {
+                        let key = format!("output:{}", output.name);
+                        let enabled = held.flag(&key, output.enabled);
+                        rsx! {
                     div { key: "{output.name}", class: "row",
                         span { class: "mono small", "{output.name}" }
                         form { method: "post", action: "/act/audio/output",
@@ -507,7 +530,7 @@ fn Card(
                             input {
                                 r#type: "hidden",
                                 name: "on",
-                                value: if output.enabled { "0" } else { "1" }
+                                value: if enabled { "0" } else { "1" }
                             }
                             input { r#type: "hidden", name: "next", value: "{path}" }
                             button {
@@ -515,25 +538,30 @@ fn Card(
                                 class: "tiny",
                                 onclick: {
                                     let name = output.name.clone();
-                                    let on = if output.enabled { "0" } else { "1" }.to_string();
+                                    let on = if enabled { "0" } else { "1" }.to_string();
                                     let path = path.clone();
+                                    let key = key.clone();
                                     move |evt: MouseEvent| {
                                         evt.prevent_default();
+                                        let press = held.ask(key.clone(), on.clone());
                                         send_fields(
                                             "/act/audio/output",
                                             vec![("name", name.clone()), ("on", on.clone())],
                                             path.clone(),
                                             nudge,
                                             slot,
+                                            Some(press),
                                         );
                                     }
                                 },
-                                if output.enabled {
+                                if enabled {
                                     "On"
                                 } else {
                                     "Off"
                                 }
                             }
+                        }
+                    }
                         }
                     }
                 }
@@ -611,6 +639,11 @@ fn SinkRow(
     }
 }
 
+/// The name a speaker's on/off answer is held under.
+fn sink_key(label: &str) -> String {
+    format!("sink:{label}")
+}
+
 /// A trim as the panel writes it: `+3`, `-2`, and a bare `0`.
 fn signed(db: i8) -> String {
     if db > 0 {
@@ -636,6 +669,13 @@ fn Choices(
 ) -> Element {
     let slot = use_context::<FlashSlot>();
     let nudge = use_context::<Nudge>();
+    let held = use_context::<Held>();
+    // One answer per choice: the profile, or one effect (named by `extra`).
+    let key = match &extra {
+        Some((_, value)) => format!("{action}:{value}"),
+        None => action.to_string(),
+    };
+    let current = held.show(&key, &current);
     rsx! {
         div { class: "spread", style: "margin-top:12px",
             span { class: "muted small", "{label}" }
@@ -662,11 +702,13 @@ fn Choices(
                                 let id = option.id.clone();
                                 let path = path.clone();
                                 let extra = extra.clone();
+                                let key = key.clone();
                                 move |evt: MouseEvent| {
                                     evt.prevent_default();
+                                    let press = held.ask(key.clone(), id.clone());
                                     let mut fields = vec![(field, id.clone())];
                                     fields.extend(extra.clone());
-                                    send_fields(action, fields, path.clone(), nudge, slot);
+                                    send_fields(action, fields, path.clone(), nudge, slot, Some(press));
                                 }
                             },
                             "{option.label}"
@@ -685,6 +727,7 @@ fn Choices(
 fn ToneRows(tone: ToneRead, output: String, path: String) -> Element {
     let slot = use_context::<FlashSlot>();
     let nudge = use_context::<Nudge>();
+    let held = use_context::<Held>();
     let Some(trim) = tone.trims.iter().find(|trim| trim.key == output) else {
         return rsx! {};
     };
@@ -697,7 +740,12 @@ fn ToneRows(tone: ToneRead, output: String, path: String) -> Element {
         ("treble", "Treble", trim.treble),
     ];
     rsx! {
-        for (field , label , value) in rows {
+        for (field , label , heard) in rows {
+            {
+                // A press steps the number the reader sees, so two quick presses add up.
+                let key = format!("trim:{output}:{field}");
+                let value = held.show(&key, &heard.to_string()).parse().unwrap_or(heard);
+                rsx! {
             div { key: "{field}", class: "row tone", title: "Added to the sound profile for this output",
                 span { class: "lbl", "{label}" }
                 for (step , sign , enabled) in [(-1_i8, "\u{2212}", value > -max), (1, "+", value < max)] {
@@ -716,14 +764,18 @@ fn ToneRows(tone: ToneRead, output: String, path: String) -> Element {
                             onclick: {
                                 let output = output.clone();
                                 let path = path.clone();
+                                let key = key.clone();
                                 move |evt: MouseEvent| {
                                     evt.prevent_default();
+                                    let to = (value + step).to_string();
+                                    let press = held.ask(key.clone(), to.clone());
                                     send_fields(
                                         "/act/audio/trim",
-                                        vec![("output", output.clone()), (field, (value + step).to_string())],
+                                        vec![("output", output.clone()), (field, to)],
                                         path.clone(),
                                         nudge,
                                         slot,
+                                        Some(press),
                                     );
                                 }
                             },
@@ -733,6 +785,8 @@ fn ToneRows(tone: ToneRead, output: String, path: String) -> Element {
                     if step < 0 {
                         span { class: "mono tone-db", "{signed(value)} dB" }
                     }
+                }
+            }
                 }
             }
         }
@@ -918,12 +972,17 @@ fn send_fields(
     path: String,
     nudge: Nudge,
     slot: FlashSlot,
+    press: Option<Press>,
 ) {
     spawn(async move {
         let mut sent = fields;
         sent.push(("next", path));
         let outcome = post::act(action, &sent).await;
+        let good = outcome.good();
         settle(outcome, nudge, slot);
+        if let Some(press) = press {
+            press.answered(good).await;
+        }
     });
 }
 
@@ -1200,6 +1259,7 @@ fn Harness(read: Read<AudioRead>) -> Element {
     });
     FlashSlot::provide(crate::format::Flash::default());
     Nudge::provide();
+    Held::provide();
     rsx! {
         Card { read, level, stage_level, stage_delay, delays, bt_levels, path: "/".to_string() }
     }

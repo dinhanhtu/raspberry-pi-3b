@@ -14,6 +14,7 @@ use dioxus::prelude::*;
 use crate::dx::api;
 use crate::dx::draft::Draft;
 use crate::dx::flash::{FlashSlot, settle};
+use crate::dx::held::Held;
 use crate::dx::nudge::Nudge;
 use crate::dx::poll;
 use crate::dx::post;
@@ -25,6 +26,7 @@ use crate::format;
 pub fn Queue() -> Element {
     let shown = poll::live(5, api::panel_queue)?;
     let path = use_route::<Route>().to_string();
+    let held = use_context::<Held>();
 
     rsx! {
         match shown() {
@@ -50,7 +52,7 @@ pub fn Queue() -> Element {
                         ul { class: "queue",
                             for entry in read.value.entries.clone() {
                                 Row {
-                                    current: entry.pos == read.value.pos,
+                                    current: entry.pos.to_string() == held.show("queue:pos", &read.value.pos.to_string()),
                                     entry,
                                     path: path.clone(),
                                 }
@@ -77,6 +79,7 @@ fn window(queue: &QueueRead) -> String {
 fn Row(current: bool, entry: QueueEntry, path: String) -> Element {
     let slot = use_context::<FlashSlot>();
     let nudge = use_context::<Nudge>();
+    let held = use_context::<Held>();
     let tone = if current { "cur" } else { "" };
     let time = format::duration(entry.time as f64);
     let pos = entry.pos;
@@ -95,13 +98,17 @@ fn Row(current: bool, entry: QueueEntry, path: String) -> Element {
                 onsubmit: move |evt: FormEvent| {
                     evt.prevent_default();
                     let path = submit_path.clone();
+                    // The highlight moves to this row on the press.
+                    let press = held.ask("queue:pos", pos.to_string());
                     spawn(async move {
                         let outcome = post::act(
                             "/act/player/play",
                             &[("pos", pos.to_string()), ("next", path)],
                         )
                         .await;
+                        let good = outcome.good();
                         settle(outcome, nudge, slot);
+                        press.answered(good).await;
                     });
                 },
                 input { r#type: "hidden", name: "pos", value: "{pos}" }
@@ -121,6 +128,7 @@ pub fn FromLibrary() -> Element {
     let path = use_route::<Route>().to_string();
     let slot = use_context::<FlashSlot>();
     let nudge = use_context::<Nudge>();
+    let held = use_context::<Held>();
     let mut folder = use_signal(|| Draft::new(String::new()));
     let mut replace = use_signal(|| false);
 
@@ -130,6 +138,7 @@ pub fn FromLibrary() -> Element {
         let wanted = typed.show().clone();
         let replace = replace.cloned();
         let next = add_path.clone();
+        let press = held.ask("queue:add", "Queued");
         spawn(async move {
             let mut fields = vec![("path", wanted)];
             if replace {
@@ -137,6 +146,7 @@ pub fn FromLibrary() -> Element {
             }
             fields.push(("next", next));
             let outcome = post::act("/act/player/add", &fields).await;
+            let good = outcome.good();
             folder.with_mut(|draft| {
                 if outcome.good() {
                     // The folder is in the queue: the field is empty again so a
@@ -147,18 +157,24 @@ pub fn FromLibrary() -> Element {
                 }
             });
             settle(outcome, nudge, slot);
+            press.answered(good).await;
         });
     };
 
     let load_path = path.clone();
     let load = move || {
         let next = load_path.clone();
+        let press = held.ask("queue:load", "Queued");
         spawn(async move {
             let outcome = post::act("/act/player/load", &[("next", next)]).await;
+            let good = outcome.good();
             settle(outcome, nudge, slot);
+            press.answered(good).await;
         });
     };
     let shown = folder.cloned().show().clone();
+    let add_label = held.show("queue:add", "Queue");
+    let load_label = held.show("queue:load", "Queue the whole library");
 
     rsx! {
         section { class: "card",
@@ -193,7 +209,7 @@ pub fn FromLibrary() -> Element {
                         }
                         " replace the queue"
                     }
-                    button { class: "primary", "Queue" }
+                    button { class: "primary", "{add_label}" }
                 }
                 input { r#type: "hidden", name: "next", value: "{path}" }
             }
@@ -207,7 +223,7 @@ pub fn FromLibrary() -> Element {
                     load();
                 },
                 input { r#type: "hidden", name: "next", value: "{path}" }
-                button { class: "tiny", "Queue the whole library" }
+                button { class: "tiny", "{load_label}" }
             }
         }
     }

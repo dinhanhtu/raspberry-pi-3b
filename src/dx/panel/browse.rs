@@ -11,6 +11,7 @@ use dioxus::prelude::*;
 
 use crate::dx::api;
 use crate::dx::flash::{FlashSlot, settle};
+use crate::dx::held::Held;
 use crate::dx::nudge::Nudge;
 use crate::dx::post;
 use crate::dx::read::{Browse as Level, Read};
@@ -137,13 +138,24 @@ fn Card(read: Read<Level>) -> Element {
 fn QueueForm(target: String, next: String, now: bool, label: &'static str) -> Element {
     let slot = use_context::<FlashSlot>();
     let nudge = use_context::<Nudge>();
+    let held = use_context::<Held>();
     let style = if now { "margin-top:6px" } else { "" };
+    // Each button of each entry says what its press did, until the Pi's own
+    // answer is in.
+    let queue_key = format!("browse:{target}:0");
+    let play_key = format!("browse:{target}:1");
+    let queue_label = held.show(&queue_key, label);
+    let play_label = held.show(&play_key, "Play now");
     let press = {
         let target = target.clone();
         let next = next.clone();
         move |replace: &'static str| {
             let target = target.clone();
             let next = next.clone();
+            let asked = held.ask(
+                format!("browse:{target}:{replace}"),
+                if replace == "1" { "Playing" } else { "Queued" },
+            );
             spawn(async move {
                 let outcome = post::act(
                     "/act/player/add",
@@ -154,7 +166,9 @@ fn QueueForm(target: String, next: String, now: bool, label: &'static str) -> El
                     ],
                 )
                 .await;
+                let good = outcome.good();
                 settle(outcome, nudge, slot);
+                asked.answered(good).await;
             });
         }
     };
@@ -172,7 +186,7 @@ fn QueueForm(target: String, next: String, now: bool, label: &'static str) -> El
                     evt.prevent_default();
                     queue("0");
                 },
-                "{label}"
+                "{queue_label}"
             }
             if now {
                 button {
@@ -184,7 +198,7 @@ fn QueueForm(target: String, next: String, now: bool, label: &'static str) -> El
                         evt.prevent_default();
                         press("1");
                     },
-                    "Play now"
+                    "{play_label}"
                 }
             }
         }
@@ -205,6 +219,7 @@ pub(crate) fn rendered_panel() -> String {
 fn Harness(read: Read<Level>) -> Element {
     FlashSlot::provide(crate::format::Flash::default());
     Nudge::provide();
+    Held::provide();
     rsx! {
         Card { read }
     }

@@ -10,8 +10,14 @@
 // a place to go.
 
 use axum::Router;
+use axum::extract::Request;
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::middleware::Next;
+use axum::response::Response;
 use axum::routing::post;
 use dioxus::server::FullstackState;
+
+use super::post::{FETCH_HEADER, LOCATION_HEADER};
 
 pub mod audio;
 pub mod bluetooth;
@@ -61,4 +67,67 @@ pub fn routes() -> Router<FullstackState> {
         .route("/act/wifi/scan", post(wifi::scan))
         .route("/act/wifi/connect", post(wifi::connect))
         .route("/act/wifi/disconnect", post(wifi::disconnect))
+        .layer(axum::middleware::from_fn(outcome_only))
+}
+
+/// A post from the client asks for the outcome without the page behind it: the
+/// 303 becomes a 204 that names the same place in `x-location`. A form post
+/// from a page that has not hydrated sends no such header and still gets its
+/// redirect.
+async fn outcome_only(request: Request, next: Next) -> Response {
+    let wanted = request.headers().contains_key(FETCH_HEADER);
+    let mut response = next.run(request).await;
+    if wanted
+        && response.status() == StatusCode::SEE_OTHER
+        && let Some(location) = response.headers_mut().remove(header::LOCATION)
+        && let Ok(location) = HeaderValue::from_bytes(location.as_bytes())
+    {
+        *response.status_mut() = StatusCode::NO_CONTENT;
+        response.headers_mut().insert(LOCATION_HEADER, location);
+    }
+    response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use tower::ServiceExt;
+
+    async fn post_to(headers: &[(&str, &str)]) -> Response {
+        let app: Router = Router::new()
+            .route(
+                "/act",
+                post(|| async { reply::redirect("/?err=no%20speaker") }),
+            )
+            .layer(axum::middleware::from_fn(outcome_only));
+        let mut request = axum::http::Request::post("/act");
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        app.oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_client_post_gets_the_outcome_without_the_redirect() {
+        let response = post_to(&[(FETCH_HEADER, "1")]).await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        assert!(response.headers().get(header::LOCATION).is_none());
+        assert_eq!(
+            response.headers().get(LOCATION_HEADER).unwrap(),
+            "/?err=no%20speaker"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_plain_form_post_still_redirects() {
+        let response = post_to(&[]).await;
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        assert_eq!(
+            response.headers().get(header::LOCATION).unwrap(),
+            "/?err=no%20speaker"
+        );
+    }
 }
