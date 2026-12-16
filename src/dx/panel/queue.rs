@@ -27,6 +27,11 @@ pub fn Queue() -> Element {
     let shown = poll::live(5, api::panel_queue)?;
     let path = use_route::<Route>().to_string();
     let held = use_context::<Held>();
+    use_effect(move || {
+        if let Some(read) = shown() {
+            held.remember(&read.value.entries);
+        }
+    });
 
     rsx! {
         match shown() {

@@ -19,6 +19,7 @@ use std::collections::BTreeMap;
 
 use dioxus::prelude::*;
 
+use crate::dx::read::QueueEntry;
 use crate::dx::timer;
 
 /// How long a press that worked is believed before the Pi's own answer is.
@@ -29,6 +30,9 @@ struct Answers {
     /// Control name -> (the state asked for, which press asked).
     asked: BTreeMap<String, (String, u64)>,
     presses: u64,
+    /// The queue rows the page last read, so a jump to a neighbouring song can
+    /// show that song's title before the Pi has moved.
+    queue: Vec<QueueEntry>,
 }
 
 #[derive(Clone, Copy)]
@@ -59,6 +63,24 @@ impl Held {
     /// A two-state control's `show`: `true` is asked for as `"1"`.
     pub fn flag(self, key: &str, actual: bool) -> bool {
         self.show(key, if actual { "1" } else { "0" }) == "1"
+    }
+
+    /// Remember the queue rows the page last read.
+    pub fn remember(self, entries: &[QueueEntry]) {
+        if self.0.peek().queue != entries {
+            let mut answers = self.0;
+            answers.write().queue = entries.to_vec();
+        }
+    }
+
+    /// The remembered queue row at `pos`, if the window held it.
+    pub fn entry(self, pos: i64) -> Option<QueueEntry> {
+        self.0
+            .read()
+            .queue
+            .iter()
+            .find(|row| row.pos == pos)
+            .cloned()
     }
 
     /// Record that `key` was pressed to become `to`; it shows `to` from now.

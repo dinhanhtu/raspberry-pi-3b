@@ -14,6 +14,7 @@ use dioxus::prelude::*;
 use crate::dx::debounce::{SETTLE_MS, use_debounce};
 use crate::dx::draft::Draft;
 use crate::dx::flash::{FlashSlot, settle};
+use crate::dx::held::Held;
 use crate::dx::icons::Icon;
 use crate::dx::nudge::Nudge;
 use crate::dx::post;
@@ -28,10 +29,41 @@ const HOLD_MS: u32 = 3000;
 /// player still reports `from`, so the Pi's answer replaces it without a reset.
 type Asked = Signal<Option<(bool, bool)>>;
 
+/// The song a step lands on, when it can be known: `step` is `1` or `-1`.
+/// Shuffle picks the next song itself, and the end of the queue without repeat
+/// goes nowhere, so neither is guessed.
+fn step_to(pos: i64, length: i64, repeat: bool, random: bool, step: i64) -> Option<i64> {
+    if random || pos < 0 || length <= 0 || pos >= length {
+        return None;
+    }
+    match pos + step {
+        to if (0..length).contains(&to) => Some(to),
+        _ if repeat => Some(if step > 0 { 0 } else { length - 1 }),
+        _ => None,
+    }
+}
+
 /// The transport: previous, play/pause, stop, next.
 #[component]
-pub fn Transport(playing: bool, path: String) -> Element {
+pub fn Transport(
+    playing: bool,
+    song_pos: i64,
+    length: i64,
+    repeat: bool,
+    random: bool,
+    path: String,
+) -> Element {
+    let held = use_context::<Held>();
     let asked: Asked = use_signal(|| None);
+    // Steps count from the song the page shows, so two quick presses go two
+    // songs, and only to a song whose title the page already has.
+    let shown_pos = held
+        .show("queue:pos", &song_pos.to_string())
+        .parse()
+        .unwrap_or(song_pos);
+    let jump = |step| {
+        step_to(shown_pos, length, repeat, random, step).filter(|to| held.entry(*to).is_some())
+    };
     let actual = playing;
     let playing = match asked() {
         Some((from, to)) if from == actual => to,
@@ -47,7 +79,15 @@ pub fn Transport(playing: bool, path: String) -> Element {
             action: "/act/player/command",
             class: "transport",
             onsubmit: move |evt: FormEvent| evt.prevent_default(),
-            Command { command: "previous", icon: "previous", aria: "Previous", path: path.clone(), actual, asked }
+            Command {
+                command: "previous",
+                icon: "previous",
+                aria: "Previous",
+                path: path.clone(),
+                actual,
+                asked,
+                jump: jump(-1),
+            }
             Command {
                 command: transport,
                 icon: transport,
@@ -58,7 +98,15 @@ pub fn Transport(playing: bool, path: String) -> Element {
                 asked,
             }
             Command { command: "stop", icon: "stop", aria: "Stop", path: path.clone(), actual, asked }
-            Command { command: "next", icon: "next", aria: "Next", path: path.clone(), actual, asked }
+            Command {
+                command: "next",
+                icon: "next",
+                aria: "Next",
+                path: path.clone(),
+                actual,
+                asked,
+                jump: jump(1),
+            }
             input { r#type: "hidden", name: "next", value: "{path}" }
         }
     }
@@ -75,9 +123,11 @@ fn Command(
     path: String,
     actual: bool,
     asked: Asked,
+    #[props(default)] jump: Option<i64>,
 ) -> Element {
     let slot = use_context::<FlashSlot>();
     let nudge = use_context::<Nudge>();
+    let held = use_context::<Held>();
     rsx! {
         button {
             r#type: "submit",
@@ -99,6 +149,8 @@ fn Command(
                 if press.is_some() {
                     asked.set(press);
                 }
+                // A step shows the song it lands on, until the Pi has moved.
+                let stepped = jump.map(|pos| held.ask("queue:pos", pos.to_string()));
                 spawn(async move {
                     let outcome = post::act(
                         "/act/player/command",
@@ -107,6 +159,9 @@ fn Command(
                     .await;
                     let good = outcome.good();
                     settle(outcome, nudge, slot);
+                    if let Some(stepped) = stepped {
+                        stepped.answered(good).await;
+                    }
                     if press.is_some() {
                         if good {
                             timer::millis(HOLD_MS).await;
@@ -187,4 +242,24 @@ fn send_level(mut level: Signal<Draft<i64>>, path: String, nudge: Nudge, slot: F
         });
         settle(outcome, nudge, slot);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::step_to;
+
+    /// A step is drawn only where the Pi will land it: inside the queue, wrapped
+    /// when repeat is on, and never guessed under shuffle.
+    #[test]
+    fn a_step_lands_only_where_the_player_would() {
+        assert_eq!(step_to(2, 5, false, false, 1), Some(3));
+        assert_eq!(step_to(2, 5, false, false, -1), Some(1));
+        assert_eq!(step_to(4, 5, false, false, 1), None, "past the end stops");
+        assert_eq!(step_to(0, 5, false, false, -1), None);
+        assert_eq!(step_to(4, 5, true, false, 1), Some(0), "repeat wraps");
+        assert_eq!(step_to(0, 5, true, false, -1), Some(4));
+        assert_eq!(step_to(2, 5, false, true, 1), None, "shuffle picks its own");
+        assert_eq!(step_to(-1, 5, false, false, 1), None, "nothing is current");
+        assert_eq!(step_to(0, 0, true, false, 1), None, "an empty queue");
+    }
 }

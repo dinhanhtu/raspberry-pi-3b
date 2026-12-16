@@ -14,10 +14,11 @@ use dioxus::prelude::*;
 use crate::dx::api;
 use crate::dx::draft::Draft;
 use crate::dx::flash::{FlashSlot, settle};
+use crate::dx::held::Held;
 use crate::dx::nudge::Nudge;
 use crate::dx::poll;
 use crate::dx::post;
-use crate::dx::read::{Player, Read};
+use crate::dx::read::{Player, Read, Track};
 use crate::dx::routes::Route;
 use crate::format;
 
@@ -97,7 +98,34 @@ fn Card(
     path: String,
     on_seek: EventHandler<f64>,
 ) -> Element {
+    let held = use_context::<Held>();
     let player = read.value;
+    // A press that moves to another song (next, previous, a queue row) is drawn
+    // as that song from the tap: its title, cover and length, from the start.
+    let (player, jumping) = match held
+        .show("queue:pos", &player.song_pos.to_string())
+        .parse::<i64>()
+        .ok()
+        .filter(|pos| *pos != player.song_pos)
+        .and_then(|pos| held.entry(pos))
+    {
+        Some(row) => (
+            Player {
+                song_pos: row.pos,
+                elapsed: 0.0,
+                duration: row.time as f64,
+                track: Track {
+                    file: row.file,
+                    title: row.title,
+                    artist: row.artist,
+                    ..Track::default()
+                },
+                ..player
+            },
+            true,
+        ),
+        None => (player, false),
+    };
     let playing = player.state == "play";
     let tone = if playing { "good" } else { "warn" };
     let duration = player.duration.max(0.0);
@@ -124,7 +152,7 @@ fn Card(
     };
     let cover = cover_src(&player);
     // The slider's own value: the reader's while a drag is unsent.
-    let seconds = *seek.cloned().show();
+    let seconds = if jumping { 0.0 } else { *seek.cloned().show() };
     let max = duration.round().max(1.0);
 
     rsx! {
@@ -182,7 +210,14 @@ fn Card(
                 button { class: "tiny", "Seek" }
                 input { r#type: "hidden", name: "next", value: "{path}" }
             }
-            Transport { playing, path: path.clone() }
+            Transport {
+                playing,
+                song_pos: player.song_pos,
+                length: player.playlist_length,
+                repeat: player.repeat,
+                random: player.random,
+                path: path.clone(),
+            }
             Volume { volume: player.volume, level, path: path.clone() }
         }
     }
