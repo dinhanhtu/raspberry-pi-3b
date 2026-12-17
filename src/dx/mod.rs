@@ -28,6 +28,7 @@ pub mod read;
 pub mod recorder;
 pub mod routes;
 pub mod shell;
+pub mod theme;
 pub mod timer;
 
 // The Pi's own half.

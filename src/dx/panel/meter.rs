@@ -13,10 +13,11 @@
 mod ballistics;
 mod draw;
 mod feed;
+mod screen;
 
 use dioxus::prelude::*;
 
-use crate::dx::{api, poll, timer};
+use crate::dx::{api, poll, theme, timer};
 use ballistics::{AMBER_DB, Channel, RED_DB, db, fraction};
 use draw::{needles, rails};
 use feed::Feed;
@@ -129,6 +130,9 @@ pub fn StereoMeter() -> Element {
     let mut pushed = use_signal(|| false);
     let hidden = use_signal(|| false);
     poll::watch_visibility(hidden);
+    let mut full = use_signal(|| false);
+    screen::watch(full);
+    let mut scheme = theme::use_theme();
 
     // The saved choices are read after the first paint, so the server's markup
     // and the browser's first render are the same and hydration has nothing to fix.
@@ -203,6 +207,7 @@ pub fn StereoMeter() -> Element {
             class: "meter-pin",
             "data-edge": "{edge().key()}",
             "data-look": "{look().key()}",
+            "data-full": "{full()}",
             style: "{zones}",
             div { class: "meter",
                 div { class: "meter-body",
@@ -234,6 +239,32 @@ pub fn StereoMeter() -> Element {
                             remember(EDGE_KEY, next.key());
                         },
                         "{edge().label()}"
+                    }
+                    button {
+                        r#type: "button",
+                        class: "meter-tool",
+                        title: "Show the meter on the whole screen",
+                        onclick: move |_| {
+                            let next = !full();
+                            full.set(next);
+                            screen::set(next);
+                        },
+                        if full() {
+                            "Exit"
+                        } else {
+                            "Full"
+                        }
+                    }
+                    button {
+                        r#type: "button",
+                        class: "meter-tool",
+                        title: "Colour scheme: follow the system, light or dark",
+                        onclick: move |_| {
+                            let next = scheme().next();
+                            scheme.set(next);
+                            theme::apply(next);
+                        },
+                        "{scheme().label()}"
                     }
                 }
             }

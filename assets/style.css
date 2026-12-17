@@ -462,15 +462,31 @@ tbody tr:last-child td { border-bottom: 0; }
     .meter { left: 232px; }
     .meter-pin[data-edge="bottom"] .meter { bottom: 0; }
 }
+/* On the whole screen: the viewport is the meter's, over the nav and the bar's edge rules above. */
+.meter-pin[data-full="true"] .meter {
+    inset: 0;
+    height: auto;
+    z-index: 40;
+    grid-template-columns: 1fr;
+    grid-template-rows: 1fr auto;
+    gap: 16px;
+    padding: calc(16px + env(safe-area-inset-top, 0px)) 16px calc(16px + var(--safe-bottom));
+    border: 0;
+    background-color: var(--bg);
+    background-image: var(--backdrop);
+}
+.meter-pin[data-full="true"] .meter-body { display: grid; align-items: center; }
+.meter-pin[data-full="true"] .meter-tools { grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.meter-pin[data-full="true"] .meter-tool { height: 44px; font-size: 14px; }
 .meter-body { min-width: 0; }
-.meter-tools { display: grid; gap: 4px; }
+.meter-tools { display: grid; grid-template-columns: repeat(2, auto); gap: 4px; }
 .meter-tool {
     font: inherit;
     font-size: 11px;
     min-width: 58px;
     /* The global button is a 44px touch target; two of them would not fit the bar. */
     min-height: 0;
-    height: 28px;
+    height: 26px;
     padding: 0 8px;
     border-radius: 999px;
     border: 1px solid var(--border);
@@ -520,3 +536,18 @@ tbody tr:last-child td { border-bottom: 0; }
 .gauge-needle { stroke: var(--text); stroke-width: 1.6; stroke-linecap: round; }
 .gauge-peak { fill: var(--text); opacity: 0.7; }
 .gauge-hub { fill: var(--text); }
+
+/* The whole-screen sizes follow the viewport, so the same markup is a phone's portrait or a TV's landscape. */
+.meter-pin[data-full="true"] .meter-rails { gap: 6vh; }
+.meter-pin[data-full="true"] .meter-ch { grid-template-columns: 1.4em 1fr 3em; gap: 14px; }
+.meter-pin[data-full="true"] .meter-rail { height: 12vh; }
+.meter-pin[data-full="true"] .meter-name { font-size: min(5vh, 8vw); }
+.meter-pin[data-full="true"] .meter-db { font-size: min(3.5vh, 6vw); }
+.meter-pin[data-full="true"] .meter-tick { width: 5px; margin-left: -2.5px; }
+.meter-pin[data-full="true"] .meter-rails.tall { gap: 8vw; }
+.meter-pin[data-full="true"] .tall .meter-ch { grid-template-columns: auto min(22vw, 18vh) auto; }
+.meter-pin[data-full="true"] .tall .meter-rail { width: min(22vw, 18vh); height: 58vh; }
+.meter-pin[data-full="true"] .tall .meter-track { -webkit-mask-size: 100% 10px; mask-size: 100% 10px; }
+.meter-pin[data-full="true"] .tall .meter-tick { width: auto; height: 5px; }
+.meter-pin[data-full="true"] .gauge { width: min(44vw, 70vh); }
+.meter-pin[data-full="true"] .meter-needles { gap: 4vw; }
