@@ -539,11 +539,12 @@ tbody tr:last-child td { border-bottom: 0; }
 
 /* The whole-screen sizes follow the viewport, so the same markup is a phone's portrait or a TV's landscape. */
 .meter-pin[data-full="true"] .meter-rails { gap: 6vh; }
-.meter-pin[data-full="true"] .meter-ch { grid-template-columns: 1.4em 1fr 3em; gap: 14px; }
-.meter-pin[data-full="true"] .meter-rail { height: 12vh; }
-.meter-pin[data-full="true"] .meter-name { font-size: min(5vh, 8vw); }
-.meter-pin[data-full="true"] .meter-db { font-size: min(3.5vh, 6vw); }
-.meter-pin[data-full="true"] .meter-tick { width: 5px; margin-left: -2.5px; }
+/* The readout column follows its own size, which grows with the screen. */
+.meter-pin[data-full="true"] .meter-ch { grid-template-columns: auto 1fr auto; gap: 14px; }
+.meter-pin[data-full="true"] .meter-rail { height: 22vh; }
+.meter-pin[data-full="true"] .meter-name { font-size: min(8vh, 12vw); }
+.meter-pin[data-full="true"] .meter-db { font-size: min(5vh, 8vw); }
+.meter-pin[data-full="true"] .meter-tick { width: 6px; margin-left: -3px; }
 .meter-pin[data-full="true"] .meter-rails.tall { gap: 8vw; }
 .meter-pin[data-full="true"] .tall .meter-ch { grid-template-columns: auto min(22vw, 18vh) auto; }
 .meter-pin[data-full="true"] .tall .meter-rail { width: min(22vw, 18vh); height: 58vh; }
