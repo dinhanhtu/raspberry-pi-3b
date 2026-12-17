@@ -100,10 +100,11 @@ pub fn DelayDial(
                 svg { view_box: "0 0 {SIZE} {SIZE}", "aria-hidden": "true",
                     path { class: "dial-track", d: "{track}" }
                     path { class: "dial-fill", d: "{fill}" }
+                    circle { class: "dial-thumb", cx: "{thumb_x:.2}", cy: "{thumb_y:.2}", r: "7" }
+                    // After the thumb: the dial rests on the mark when it is set to it, and the thumb must not hide it.
                     if let Some((x, y)) = mark_at {
                         circle { class: "dial-mark", cx: "{x:.2}", cy: "{y:.2}", r: "4" }
                     }
-                    circle { class: "dial-thumb", cx: "{thumb_x:.2}", cy: "{thumb_y:.2}", r: "7" }
                 }
                 span { class: "dial-value",
                     b { "{value}" }
