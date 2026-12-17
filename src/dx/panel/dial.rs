@@ -24,11 +24,14 @@ const SWEEP: f64 = 270.0;
 /// The coarse step the dial snaps to.
 const SNAP_MS: i64 = 5;
 
-/// A delay: the dial, the fine buttons and the typed number.
+/// A delay: the dial, the fine buttons and the typed number. `mark` puts a red
+/// dot on the arc at a delay worth finding again, such as one measured to line
+/// the speakers up.
 #[component]
 pub fn DelayDial(
     value: i64,
     max: u32,
+    #[props(default)] mark: Option<i64>,
     name: String,
     on_input: EventHandler<i64>,
     on_settle: EventHandler<i64>,
@@ -58,6 +61,7 @@ pub fn DelayDial(
     let track = arc(0.0, SWEEP);
     let fill = arc(0.0, SWEEP * fraction);
     let (thumb_x, thumb_y) = point(SWEEP * fraction);
+    let mark_at = mark.and_then(|ms| mark_point(ms, max_ms));
 
     rsx! {
         div { class: "dial-wrap",
@@ -96,6 +100,9 @@ pub fn DelayDial(
                 svg { view_box: "0 0 {SIZE} {SIZE}", "aria-hidden": "true",
                     path { class: "dial-track", d: "{track}" }
                     path { class: "dial-fill", d: "{fill}" }
+                    if let Some((x, y)) = mark_at {
+                        circle { class: "dial-mark", cx: "{x:.2}", cy: "{y:.2}", r: "4" }
+                    }
                     circle { class: "dial-thumb", cx: "{thumb_x:.2}", cy: "{thumb_y:.2}", r: "7" }
                 }
                 span { class: "dial-value",
@@ -148,6 +155,11 @@ fn point(degrees: f64) -> (f64, f64) {
     let angle = (degrees - SWEEP / 2.0).to_radians();
     let center = SIZE / 2.0;
     (center + RADIUS * angle.sin(), center - RADIUS * angle.cos())
+}
+
+/// Where a marked delay sits on the arc; none when it is outside the range.
+fn mark_point(ms: i64, max: i64) -> Option<(f64, f64)> {
+    (max > 0 && (0..=max).contains(&ms)).then(|| point(SWEEP * ms as f64 / max as f64))
 }
 
 /// The SVG path of the arc from `from` to `to` degrees along the sweep.
@@ -215,6 +227,19 @@ mod tests {
     fn a_turn_lands_on_a_step() {
         let value = value_at(CENTER, (130.0, 60.0), 0, 3000);
         assert_eq!(value % SNAP_MS, 0, "{value} is between steps");
+    }
+
+    #[test]
+    fn a_mark_sits_on_the_arc_where_the_dial_would_put_that_delay() {
+        assert_eq!(mark_point(1500, 3000), Some(point(SWEEP / 2.0)));
+        assert_eq!(mark_point(0, 3000), Some(point(0.0)));
+    }
+
+    #[test]
+    fn a_mark_outside_the_range_is_not_drawn() {
+        assert_eq!(mark_point(3001, 3000), None);
+        assert_eq!(mark_point(-1, 3000), None);
+        assert_eq!(mark_point(600, 0), None);
     }
 
     #[test]

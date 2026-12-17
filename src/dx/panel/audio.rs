@@ -38,6 +38,9 @@ use crate::dx::read::audio::{Airplay, BtControl, ChoiceRead, Sink, ToneRead};
 use crate::dx::read::{AudioRead, Read};
 use crate::dx::routes::Route;
 
+/// The headphone/DAC stage delay found by ear to line the wired output up with the Bluetooth speakers; the dial marks it in red.
+const ALIGNED_DELAY_MS: Option<i64> = Some(600);
+
 #[component]
 pub fn Audio() -> Element {
     let shown = poll::live(5, api::panel_audio)?;
@@ -372,6 +375,7 @@ fn Card(
                     DelayDial {
                         value: stage_delay_value,
                         max: max_delay_ms,
+                        mark: ALIGNED_DELAY_MS,
                         name: "delay_ms",
                         on_input: move |value: i64| stage_delay.with_mut(|draft| draft.edited(value)),
                         on_settle: {

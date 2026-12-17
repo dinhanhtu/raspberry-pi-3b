@@ -370,6 +370,7 @@ form:has(> .dial-wrap) { flex: 1 1 100%; justify-content: center; }
 .dial-track, .dial-fill { fill: none; stroke-width: 9; stroke-linecap: round; }
 .dial-track { stroke: var(--surface-hover); }
 .dial-fill { stroke: var(--accent); filter: drop-shadow(0 0 6px color-mix(in oklab, var(--accent) 50%, transparent)); }
+.dial-mark { fill: var(--bad); stroke: var(--surface); stroke-width: 1.5; }
 .dial-thumb { fill: var(--accent-fg); stroke: var(--accent); stroke-width: 3; }
 .dial-value { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; pointer-events: none; line-height: 1.1; }
 .dial-value b { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
