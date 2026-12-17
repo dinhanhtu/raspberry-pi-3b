@@ -558,5 +558,7 @@ tbody tr:last-child td { border-bottom: 0; }
 @media (orientation: landscape) {
     .meter-pin[data-full="true"] .meter-needles { grid-template-columns: 1fr 1fr; gap: 4vw; }
     .meter-pin[data-full="true"] .gauge { width: min(46vw, 105vh); }
-    .meter-pin[data-full="true"] .tall .meter-rail { height: 44vh; }
+    /* The screen is short, so the labels go back beside the rail and it takes the height. */
+    .meter-pin[data-full="true"] .tall .meter-ch { grid-template-columns: auto auto auto; gap: 2vw; }
+    .meter-pin[data-full="true"] .tall .meter-rail { width: min(18vw, 34vh); height: 68vh; }
 }
