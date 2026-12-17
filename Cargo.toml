@@ -21,7 +21,7 @@ web = [
     "dep:js-sys", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:web-sys",
     "dep:serde_json",
 ]
-server = ["dioxus", "dioxus/server", "host", "dep:axum", "dep:tower-http"]
+server = ["dioxus", "dioxus/server", "host", "dep:axum", "dep:tower-http", "dep:serde_json"]
 # The host layer (MPD, ALSA, Bluetooth, WiFi, minidlna, subprocesses) the Pi
 # binary runs behind the pages. rusqlite and libc are host-only: a wasm client
 # has no filesystem index and no statvfs.
@@ -38,7 +38,7 @@ rusqlite = { version = "0.37", optional = true, features = ["bundled"] }
 libc = { version = "0.2", optional = true }
 # The server's own routes (assets, the client bundle, auth) are axum handlers on
 # the router dioxus SSR hands back; the same major version dioxus 0.7 links.
-axum = { version = "0.8", optional = true }
+axum = { version = "0.8", optional = true, features = ["ws"] }
 # Gzip for the pages, the stylesheet and the polled reads: the Pi can sit behind
 # a link of a few KB/s (a 41 KB page took 3.8 s), and the text is a fifth of its
 # size compressed. Only the gzip encoder is built, no brotli or zstd.
@@ -67,6 +67,7 @@ web-sys = { version = "0.3", optional = true, features = [
     "Blob", "BlobEvent", "BlobPropertyBag", "MediaDevices", "MediaRecorder",
     "MediaRecorderOptions", "MediaStream", "MediaStreamConstraints",
     "MediaStreamTrack", "OfflineAudioContext", "RecordingState",
+    "Location", "MessageEvent", "WebSocket", "Window",
 ] }
 
 [profile.release]

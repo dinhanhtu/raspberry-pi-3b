@@ -139,6 +139,16 @@ pub fn apply(seconds: f64) -> Result<(), String> {
     if next != text {
         std::fs::write(CONF, next).map_err(|err| format!("{CONF}: {err}"))?;
     }
+    // Several offsets in a row (a dial being worked) are several restarts in a
+    // few seconds, and systemd gives up on a unit that starts that often, which
+    // leaves AirPlay unadvertised until someone resets it. Resetting first
+    // clears the failed state and the start counter; it fails harmlessly on a
+    // healthy unit.
+    let _ = Command::new("systemctl")
+        .args(["reset-failed", "shairport-sync"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
     let status = Command::new("systemctl")
         .args(["restart", "shairport-sync"])
         .stdout(Stdio::null())

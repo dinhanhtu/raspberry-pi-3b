@@ -32,6 +32,7 @@ pub fn routes() -> Router<FullstackState> {
         .route("/icon-512.png", get(icon_512))
         .route("/icon-maskable.png", get(icon_maskable))
         .route("/dx/{*path}", get(bundled))
+        .route("/meter/ws", get(super::meter_ws::upgrade))
         // The topcoat pages polled their panels as fragments. The port reads
         // its live data through server functions, so a fragment path is not a
         // page: a stale tab asking for one is told it is gone, rather than

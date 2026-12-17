@@ -13,6 +13,7 @@ use super::flash::{Banner, FlashSlot};
 use super::held::Held;
 use super::icons::Icon;
 use super::nudge::Nudge;
+use super::panel::meter::StereoMeter;
 use super::routes::Route;
 use crate::format;
 
@@ -87,6 +88,7 @@ pub fn Shell() -> Element {
                 }
             }
             main {
+                StereoMeter {}
                 Banner {}
                 Outlet::<Route> {}
             }

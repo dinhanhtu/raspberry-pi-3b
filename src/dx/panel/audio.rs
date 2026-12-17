@@ -32,7 +32,6 @@ use crate::dx::flash::{FlashSlot, settle};
 use crate::dx::held::{Held, Press};
 use crate::dx::nudge::Nudge;
 use crate::dx::panel::dial::DelayDial;
-use crate::dx::panel::meter::StereoMeter;
 use crate::dx::poll;
 use crate::dx::post;
 use crate::dx::read::audio::{Airplay, BtControl, ChoiceRead, Sink, ToneRead};
@@ -304,7 +303,6 @@ fn Card(
                     span { class: "out-name", "Headphones / DAC" }
                     span { class: "badge {stage_tone}", title: "The delay stage's own player", "{stage_state}" }
                 }
-                StereoMeter {}
                 if status.control.is_none() {
                     p { class: "empty", "No playback control on the active card — use the MPD volume above." }
                 } else {
