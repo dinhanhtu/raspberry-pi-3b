@@ -12,6 +12,7 @@
 // What blocks - connecting to MPD - runs on the blocking pool, so one stalled
 // tool cannot hold another panel's poll back.
 
+use crate::dx::read::meter::MeterRead;
 use crate::dx::read::{
     AudioRead, BluetoothRead, Browse, CalibRead, LibraryRead, Player, QueueRead, Read, WifiRead,
 };
@@ -21,7 +22,7 @@ use dioxus::prelude::*;
 #[cfg(feature = "server")]
 use crate::config::Config;
 #[cfg(feature = "server")]
-use crate::host::{airplay, audio, bluetooth, calib, library, shape, sinks, tone, wifi};
+use crate::host::{airplay, audio, bluetooth, calib, library, meter, shape, sinks, tone, wifi};
 #[cfg(feature = "server")]
 use crate::mpd::client;
 #[cfg(feature = "server")]
@@ -84,6 +85,14 @@ pub async fn panel_queue() -> Result<Read<QueueRead>, ServerFnError> {
         Ok(Err(err)) => Read::failed(err.0),
         Err(err) => Read::failed(format!("queue task failed: {err}")),
     })
+}
+
+/// The wired output's levels since the chunk `since` (0 on the first ask). Not a
+/// panel read: the meter asks several times a second, so it carries no host
+/// tools and no message - silence is an answer of zeros.
+#[server]
+pub async fn meter_read(since: u64) -> Result<Read<MeterRead>, ServerFnError> {
+    Ok(Read::ok(meter::since(since).into()))
 }
 
 /// The card, the level, the delay stage, every speaker's knobs, MPD's outputs,

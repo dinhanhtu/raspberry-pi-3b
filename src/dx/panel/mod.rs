@@ -7,6 +7,7 @@ pub mod browse;
 pub mod calibrate;
 pub mod dial;
 pub mod library;
+pub mod meter;
 pub mod missing;
 pub mod player;
 pub mod queue;

@@ -400,6 +400,7 @@ impl Stage {
         chunk = self.ring.drain_ready(target);
         if !chunk.is_empty() {
             gain(&mut chunk, shape.level);
+            super::meter::record(&chunk);
             hold(&mut self.pending, &chunk, MAX_PENDING);
         }
         self.feed(inner)?;

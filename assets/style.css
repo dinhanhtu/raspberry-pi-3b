@@ -434,3 +434,48 @@ tbody tr:last-child td { border-bottom: 0; }
 .row.tone .lbl { flex: 0 0 4.2em; color: var(--muted); font-size: 13px; }
 .row.tone button.tiny { flex: 0 0 auto; min-width: 40px; padding: 0 10px; }
 .row.tone .tone-db { flex: 1 1 0; text-align: center; font-size: 13px; }
+
+/* The stereo level meter: bars and tall columns share one rail, the needle look is an SVG gauge. */
+.meter { display: grid; gap: 10px; }
+.meter .seg { justify-self: center; width: min(100%, 260px); }
+.meter-rails { display: grid; gap: 8px; }
+.meter-ch { display: grid; grid-template-columns: 1.2em 1fr 2.6em; align-items: center; gap: 8px; }
+.meter-name { font-size: 12px; font-weight: 700; color: var(--muted); text-align: center; }
+.meter-db { font-size: 11px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.meter-rail { position: relative; height: 14px; }
+.meter-track {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, var(--good) 0 var(--amber), var(--warn) var(--amber) var(--red), var(--bad) var(--red));
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 2px), transparent 0);
+    mask-image: linear-gradient(90deg, #000 calc(100% - 2px), transparent 0);
+    -webkit-mask-size: calc(100% / 24) 100%;
+    mask-size: calc(100% / 24) 100%;
+}
+.meter-track.dim { opacity: 0.18; }
+.meter-track.lit { transition: clip-path 110ms linear; }
+.meter-tick { position: absolute; top: -2px; bottom: -2px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--text); transition: left 110ms linear; }
+.meter-rails.tall { grid-auto-flow: column; justify-content: center; gap: 36px; }
+.tall .meter-ch { grid-template-columns: auto; grid-template-rows: auto 132px auto; justify-items: center; gap: 6px; }
+.tall .meter-rail { width: 24px; height: 100%; }
+.tall .meter-track {
+    background: linear-gradient(0deg, var(--good) 0 var(--amber), var(--warn) var(--amber) var(--red), var(--bad) var(--red));
+    -webkit-mask-image: linear-gradient(0deg, #000 calc(100% - 2px), transparent 0);
+    mask-image: linear-gradient(0deg, #000 calc(100% - 2px), transparent 0);
+    -webkit-mask-size: 100% calc(100% / 24);
+    mask-size: 100% calc(100% / 24);
+}
+.tall .meter-tick { top: auto; bottom: 0; left: -3px; right: -3px; width: auto; height: 3px; margin: 0; transition: bottom 110ms linear; }
+.meter-needles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.meter-needles .meter-ch { grid-template-columns: 1fr; justify-items: center; gap: 0; }
+.gauge { width: 100%; max-width: 190px; overflow: visible; }
+.zone { fill: none; stroke-width: 5; opacity: 0.85; }
+.zone.good { stroke: var(--good); }
+.zone.warn { stroke: var(--warn); }
+.zone.bad { stroke: var(--bad); }
+.gauge-mark, .gauge-name { fill: var(--muted); font-size: 7px; }
+.gauge-name { font-size: 9px; font-weight: 700; }
+.gauge-needle, .gauge-peak { transform-box: view-box; transform-origin: 60px 72px; transition: transform 110ms linear; }
+.gauge-needle { stroke: var(--text); stroke-width: 1.6; stroke-linecap: round; }
+.gauge-peak { fill: var(--text); opacity: 0.7; }
+.gauge-hub { fill: var(--text); }

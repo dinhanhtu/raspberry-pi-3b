@@ -16,6 +16,7 @@ pub mod audio;
 pub mod bluetooth;
 pub mod calib;
 pub mod library;
+pub mod meter;
 pub mod wifi;
 
 use crate::dx::read::audio::{Airplay, Audio, Output, Sink, StageStatus};
