@@ -506,6 +506,9 @@ fn session(inner: &Inner, route: &Route, capture: &mut Child) {
             &chunk,
             shape.level,
         ) {
+            // The meter reads what the wired card is handed, from AirPlay as it
+            // does from MPD's stage.
+            super::meter::record(&levelled);
             wired.feed(&levelled, 0, &inner.wired, inner);
         }
         // Bluetooth gets the frames straight through (its AVRCP volume is the
