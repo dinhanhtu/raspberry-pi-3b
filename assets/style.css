@@ -546,8 +546,9 @@ tbody tr:last-child td { border-bottom: 0; }
 .meter-pin[data-full="true"] .meter-db { font-size: min(5vh, 8vw); }
 .meter-pin[data-full="true"] .meter-tick { width: 6px; margin-left: -3px; }
 .meter-pin[data-full="true"] .meter-rails.tall { gap: 8vw; }
-.meter-pin[data-full="true"] .tall .meter-ch { grid-template-columns: auto min(22vw, 18vh) auto; }
-.meter-pin[data-full="true"] .tall .meter-rail { width: min(22vw, 18vh); height: 58vh; }
+/* Each column stacks its name, rail and readout, so the rail can take the width the side labels used to. */
+.meter-pin[data-full="true"] .tall .meter-ch { grid-template-columns: 1fr; justify-items: center; gap: 1.5vh; }
+.meter-pin[data-full="true"] .tall .meter-rail { width: min(34vw, 26vh); height: 58vh; }
 .meter-pin[data-full="true"] .tall .meter-track { -webkit-mask-size: 100% 10px; mask-size: 100% 10px; }
 .meter-pin[data-full="true"] .tall .meter-tick { width: auto; height: 5px; }
 /* Upright the two gauges stack so each can take the page's width; sideways they sit side by side. */
@@ -557,4 +558,5 @@ tbody tr:last-child td { border-bottom: 0; }
 @media (orientation: landscape) {
     .meter-pin[data-full="true"] .meter-needles { grid-template-columns: 1fr 1fr; gap: 4vw; }
     .meter-pin[data-full="true"] .gauge { width: min(46vw, 105vh); }
+    .meter-pin[data-full="true"] .tall .meter-rail { height: 44vh; }
 }
