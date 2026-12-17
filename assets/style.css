@@ -549,5 +549,11 @@ tbody tr:last-child td { border-bottom: 0; }
 .meter-pin[data-full="true"] .tall .meter-rail { width: min(22vw, 18vh); height: 58vh; }
 .meter-pin[data-full="true"] .tall .meter-track { -webkit-mask-size: 100% 10px; mask-size: 100% 10px; }
 .meter-pin[data-full="true"] .tall .meter-tick { width: auto; height: 5px; }
-.meter-pin[data-full="true"] .gauge { width: min(44vw, 70vh); }
-.meter-pin[data-full="true"] .meter-needles { gap: 4vw; }
+/* Upright the two gauges stack so each can take the page's width; sideways they sit side by side. */
+.meter-pin[data-full="true"] .meter-needles { grid-template-columns: 1fr; gap: 3vh; }
+.meter-pin[data-full="true"] .meter-needles .meter-ch { grid-template-columns: 1fr; justify-items: center; gap: 0; }
+.meter-pin[data-full="true"] .gauge { width: min(92vw, 56vh); }
+@media (orientation: landscape) {
+    .meter-pin[data-full="true"] .meter-needles { grid-template-columns: 1fr 1fr; gap: 4vw; }
+    .meter-pin[data-full="true"] .gauge { width: min(46vw, 105vh); }
+}
