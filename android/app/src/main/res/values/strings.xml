@@ -2,4 +2,9 @@
     <string name="app_name">Pi</string>
     <string name="looking">Looking for the Pi…\nTap to try again.</string>
     <string name="opening">Opening %1$s…</string>
+    <string name="sign_in">Sign in to %1$s</string>
+    <string name="user">User</string>
+    <string name="password">Password</string>
+    <string name="ok">Sign in</string>
+    <string name="cancel">Cancel</string>
 </resources>

@@ -4,7 +4,8 @@ import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.URL;
 
-/** Whether the Pi answers at an address: its cheap `/health` route. */
+/** Whether the Pi answers at an address: its cheap `/health` route. The public name answers 401 until the page sends
+ * the password, which still proves the Pi is there; the page asks for the password itself. */
 final class Probe {
     static final String OK = "ok";
     // A phone that reaches the Pi through a Tailscale relay needs seconds to open a path and finish a TLS handshake.
@@ -35,7 +36,7 @@ final class Probe {
             c.setConnectTimeout(waitMs);
             c.setReadTimeout(waitMs);
             int code = c.getResponseCode();
-            return code == 200 ? OK : "HTTP " + code;
+            return code == 200 || code == 401 ? OK : "HTTP " + code;
         } catch (IOException e) {
             return e.getClass().getSimpleName(); // refused, unresolvable or silent: not on this phone's path
         } finally {

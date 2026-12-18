@@ -45,6 +45,14 @@ public class ProbeTest {
     }
 
     @Test
+    public void aPasswordGateStillMeansThePiIsThere() throws Exception {
+        try (ServerSocket gated = pi(401)) {
+            String[] notes = new String[1];
+            assertEquals(0, Probe.first(new String[] {at(gated)}, notes, 1000));
+        }
+    }
+
+    @Test
     public void nothingAnsweringIsMinusOneWithAReasonForEach() throws Exception {
         try (ServerSocket broken = pi(500)) {
             String[] notes = new String[1];

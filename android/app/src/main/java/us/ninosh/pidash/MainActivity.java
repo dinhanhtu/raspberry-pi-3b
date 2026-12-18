@@ -2,6 +2,7 @@ package us.ninosh.pidash;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -10,15 +11,19 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
+import android.webkit.HttpAuthHandler;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.window.OnBackInvokedDispatcher;
 
@@ -28,6 +33,8 @@ import android.window.OnBackInvokedDispatcher;
 public class MainActivity extends Activity {
     private static final String PREFS = "pi-dash";
     private static final String KEY_PAGE = "page";
+    private static final String KEY_USER = "user";
+    private static final String KEY_PASS = "pass";
     private static final long RETRY_MS = 4000;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -36,6 +43,7 @@ public class MainActivity extends Activity {
     private TextView status;
     private String origin; // the address the page stands on; null while none answers
     private boolean looking; // a probe round is in flight
+    private boolean sentSaved; // the saved password went out for this page and may have been refused
     private final Mic mic = new Mic(this, () -> origin);
 
     @Override
@@ -145,6 +153,25 @@ public class MainActivity extends Activity {
             return true;
         }
 
+        // Only the public name asks (HTTP Basic). The password is kept in the app's private storage; one that was
+        // refused is asked for again rather than resent.
+        @Override
+        public void onReceivedHttpAuthRequest(WebView view, HttpAuthHandler handler, String host, String realm) {
+            String user = prefs.getString(KEY_USER, null);
+            String pass = prefs.getString(KEY_PASS, null);
+            if (user != null && pass != null && !sentSaved) {
+                sentSaved = true;
+                handler.proceed(user, pass);
+                return;
+            }
+            askPassword(handler, host, user);
+        }
+
+        @Override
+        public void onPageFinished(WebView view, String url) {
+            sentSaved = false;
+        }
+
         @Override
         public void onPageCommitVisible(WebView view, String url) {
             if (origin != null) status.setVisibility(View.GONE);
@@ -163,6 +190,36 @@ public class MainActivity extends Activity {
         public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
             if (request.isForMainFrame()) lost();
         }
+    }
+
+    private void askPassword(HttpAuthHandler handler, String host, String user) {
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (20 * getResources().getDisplayMetrics().density);
+        form.setPadding(pad, pad / 2, pad, 0);
+        EditText name = new EditText(this);
+        name.setHint(R.string.user);
+        name.setSingleLine();
+        name.setText(user == null ? "" : user);
+        EditText word = new EditText(this);
+        word.setHint(R.string.password);
+        word.setSingleLine();
+        word.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        form.addView(name);
+        form.addView(word);
+        new AlertDialog.Builder(this)
+                .setTitle(getString(R.string.sign_in, host))
+                .setView(form)
+                .setPositiveButton(R.string.ok, (d, w) -> {
+                    String u = name.getText().toString();
+                    String p = word.getText().toString();
+                    prefs.edit().putString(KEY_USER, u).putString(KEY_PASS, p).apply();
+                    sentSaved = true;
+                    handler.proceed(u, p);
+                })
+                .setNegativeButton(R.string.cancel, (d, w) -> handler.cancel())
+                .setOnCancelListener(d -> handler.cancel())
+                .show();
     }
 
     @Override

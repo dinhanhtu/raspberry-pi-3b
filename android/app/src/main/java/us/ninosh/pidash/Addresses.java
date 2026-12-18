@@ -8,11 +8,13 @@ final class Addresses {
 
     /** In order of preference. The tailnet name is https, which the page needs to record the microphone; the other two
      * are plain http, for a phone that is on the Pi's Wi-Fi (the LAN address is the router's lease, so it may move)
-     * or on Tailscale without MagicDNS. */
+     * or on Tailscale without MagicDNS. The public name is last: it works from any network but asks for the
+     * dashboard's password, so it is the way in only when the Pi is not reachable directly. */
     static final String[] CANDIDATES = {
         "https://raspberrypi-1.tail433491.ts.net",
         "http://10.96.13.94:8080",
         "http://100.89.17.83:8080",
+        "https://pi-dash.ninosh.us",
     };
 
     /** Whether `url` is on `origin`: the page stays in the app, anything else is handed to the phone's browser. */
