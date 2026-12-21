@@ -44,6 +44,7 @@ public class MainActivity extends Activity {
     private String origin; // the address the page stands on; null while none answers
     private boolean looking; // a probe round is in flight
     private boolean sentSaved; // the saved password went out for this page and may have been refused
+    private int topInset; // the status bar's height in pixels; the page draws under it and keeps its own content clear
     private final Mic mic = new Mic(this, () -> origin);
 
     @Override
@@ -53,14 +54,22 @@ public class MainActivity extends Activity {
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(getColor(R.color.bg));
-        // Targeting API 35+ draws edge to edge, so keep the page clear of the system bars and the keyboard.
+        // The page runs under the status bar, so the top inset is not padding here: it is handed to the page, which
+        // keeps its own content clear of it. The sides, the navigation bar and the keyboard still push the page in.
         root.setOnApplyWindowInsetsListener((v, insets) -> {
+            int top;
             if (Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
-                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                top = insets.getInsets(WindowInsets.Type.statusBars()).top;
+                v.setPadding(bars.left, 0, bars.right, bars.bottom);
             } else {
-                v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
+                top = insets.getSystemWindowInsetTop();
+                v.setPadding(insets.getSystemWindowInsetLeft(), 0,
                         insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+            }
+            if (top != topInset) {
+                topInset = top;
+                pushInset();
             }
             return insets;
         });
@@ -85,6 +94,14 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBackOrFinish);
         }
+    }
+
+    /** Tell the page how tall the status bar is, in the CSS pixels its stylesheet works in. A WebView that reports
+     * the inset itself gives the same number; one that does not would otherwise leave the page under the clock. */
+    private void pushInset() {
+        float css = topInset / getResources().getDisplayMetrics().density;
+        web.evaluateJavascript(
+                "document.documentElement.style.setProperty('--safe-top','" + Math.round(css * 100) / 100f + "px')", null);
     }
 
     // ---- the way in ---------------------------------------------------------------------------------------------
@@ -170,11 +187,13 @@ public class MainActivity extends Activity {
         @Override
         public void onPageFinished(WebView view, String url) {
             sentSaved = false;
+            pushInset();
         }
 
         @Override
         public void onPageCommitVisible(WebView view, String url) {
             if (origin != null) status.setVisibility(View.GONE);
+            pushInset();
         }
 
         // Also fires for the dashboard's own in-page moves (pushState), which onPageStarted does not.
