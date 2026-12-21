@@ -105,11 +105,12 @@ pub struct EffectRead {
     pub options: Vec<ChoiceRead>,
 }
 
-/// One output's bass and treble, keyed by `card` or the speaker's label.
+/// One output's bass, mid and treble, keyed by `card` or the speaker's label.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TrimRead {
     pub key: String,
     pub bass: i8,
+    pub mid: i8,
     pub treble: i8,
 }
 
@@ -222,6 +223,7 @@ mod from_host {
                     .map(|(key, trim)| TrimRead {
                         key,
                         bass: trim.bass,
+                        mid: trim.mid,
                         treble: trim.treble,
                     })
                     .collect(),

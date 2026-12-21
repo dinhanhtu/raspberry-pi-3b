@@ -119,15 +119,20 @@ pub async fn boost(Form(form): Form<forms::BoostForm>) -> Response {
     reply::flash(&target, "/", outcome)
 }
 
-/// One output's bass and treble, on top of the profile.
+/// One output's bass, mid and treble, on top of the profile.
 pub async fn trim(Form(form): Form<forms::ToneForm>) -> Response {
     let target = reply::target(form.next.as_deref(), "/");
-    let (output, bass, treble) = match rules::tone(form.output.as_deref(), form.bass, form.treble) {
-        Ok(change) => change,
+    let change = tone::TrimChange {
+        bass: form.bass,
+        mid: form.mid,
+        treble: form.treble,
+    };
+    let (output, change) = match rules::tone(form.output.as_deref(), change) {
+        Ok(checked) => checked,
         Err(err) => return reply::flash(&target, "/", Err(err)),
     };
     let output = output.to_string();
-    let outcome = reply::blocking(move || tone::set_trim(&output, bass, treble)).await;
+    let outcome = reply::blocking(move || tone::set_trim(&output, change)).await;
     reply::flash(&target, "/", outcome)
 }
 

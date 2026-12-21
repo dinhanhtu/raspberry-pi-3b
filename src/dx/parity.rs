@@ -350,7 +350,7 @@ const SPEAKER_LEVEL_FORM: &str = "/act/bluetooth/volume";
 const SPEAKER_LEVEL_FIELDS: [&str; 2] = ["control", "level"];
 
 /// What the audio panel gained after the capture: the sound profile and each
-/// output's bass and treble. The capture cannot hold them, so the gate lists
+/// output's bass, mid and treble. The capture cannot hold them, so the gate lists
 /// them and the panel is held to posting exactly these beyond the capture.
 const TONE_FORMS: [&str; 4] = [
     "/act/audio/profile",
@@ -358,7 +358,9 @@ const TONE_FORMS: [&str; 4] = [
     "/act/audio/trim",
     "/act/audio/boost",
 ];
-const TONE_FIELDS: [&str; 6] = ["profile", "effect", "choice", "output", "bass", "treble"];
+const TONE_FIELDS: [&str; 7] = [
+    "profile", "effect", "choice", "output", "bass", "mid", "treble",
+];
 
 /// The Wi-Fi page's own controls. Only the scan is listed: the disconnect form
 /// is drawn when the host is connected, and the join form when a scan has

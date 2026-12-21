@@ -724,7 +724,7 @@ fn Choices(
     }
 }
 
-/// One output's sub bass and super treble as steppers: each press is one dB and goes out
+/// One output's sub bass, mid and super treble as steppers: each press is one dB and goes out
 /// at once, so there is no draft to hold - the answer is the number. Nothing is
 /// drawn when the equaliser is not installed or the output has no trims.
 #[component]
@@ -740,18 +740,22 @@ fn ToneRows(tone: ToneRead, output: String, path: String) -> Element {
     }
     let max = tone.max_trim;
     let rows = [
-        ("bass", "Sub bass", trim.bass),
-        ("treble", "Super treble", trim.treble),
+        ("bass", "Sub bass", "31\u{2013}63 Hz", trim.bass),
+        ("mid", "Mid", "250 Hz\u{2013}4 kHz", trim.mid),
+        ("treble", "Super treble", "16 kHz", trim.treble),
     ];
     rsx! {
-        for (field , label , heard) in rows {
+        for (field , label , range , heard) in rows {
             {
                 // A press steps the number the reader sees, so two quick presses add up.
                 let key = format!("trim:{output}:{field}");
                 let value = held.show(&key, &heard.to_string()).parse().unwrap_or(heard);
                 rsx! {
-            div { key: "{field}", class: "row tone", title: "Added to the sound profile for this output: sub bass is 31-63 Hz, super treble is 16 kHz",
-                span { class: "lbl", "{label}" }
+            div { key: "{field}", class: "row tone", title: "Added to the sound profile for this output",
+                span { class: "lbl",
+                    "{label}"
+                    span { class: "hz", "{range}" }
+                }
                 for (step , sign , enabled) in [(-1_i8, "\u{2212}", value > -max), (1, "+", value < max)] {
                     form {
                         key: "{step}",
@@ -1177,11 +1181,13 @@ fn one_of_every_row() -> Read<AudioRead> {
                 crate::dx::read::audio::TrimRead {
                     key: "card".to_string(),
                     bass: 0,
+                    mid: 0,
                     treble: -2,
                 },
                 crate::dx::read::audio::TrimRead {
                     key: "hoco".to_string(),
                     bass: 3,
+                    mid: -1,
                     treble: 0,
                 },
             ],

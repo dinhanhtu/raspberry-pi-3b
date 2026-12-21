@@ -42,7 +42,7 @@ pub mod player {
 }
 
 pub mod audio {
-    use crate::host::tone::{Profile, TRIM_MAX};
+    use crate::host::tone::{Profile, TRIM_MAX, TrimChange};
     use crate::host::{shape, sinks};
 
     pub fn profile(value: Option<&str>) -> Result<Profile, String> {
@@ -70,22 +70,19 @@ pub mod audio {
             .ok_or_else(|| format!("no {effect} setting named {choice:?}"))
     }
 
-    /// An output's tone: which output, and either or both trims, in range.
-    pub fn tone(
-        output: Option<&str>,
-        bass: Option<i8>,
-        treble: Option<i8>,
-    ) -> Result<(&str, Option<i8>, Option<i8>), String> {
+    /// An output's tone: which output, and any of the three trims, in range.
+    pub fn tone(output: Option<&str>, change: TrimChange) -> Result<(&str, TrimChange), String> {
         let output = output.ok_or_else(|| "no output sent".to_string())?;
-        if bass.is_none() && treble.is_none() {
+        let TrimChange { bass, mid, treble } = change;
+        if bass.is_none() && mid.is_none() && treble.is_none() {
             return Err("nothing to change".to_string());
         }
-        for value in [bass, treble].into_iter().flatten() {
+        for value in [bass, mid, treble].into_iter().flatten() {
             if !(-TRIM_MAX..=TRIM_MAX).contains(&value) {
                 return Err(format!("tone beyond {TRIM_MAX} dB"));
             }
         }
-        Ok((output, bass, treble))
+        Ok((output, change))
     }
 
     pub fn volume(value: Option<i64>) -> Option<i64> {
@@ -203,6 +200,7 @@ pub mod calibrate {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::host::tone::TrimChange;
 
     #[test]
     fn only_transport_verbs_get_through() {
@@ -259,20 +257,37 @@ mod tests {
 
     #[test]
     fn a_tone_change_names_its_output_and_stays_in_range() {
+        let bass = |bass| TrimChange {
+            bass,
+            ..TrimChange::default()
+        };
+        let mid = |mid| TrimChange {
+            mid,
+            ..TrimChange::default()
+        };
+        let treble = |treble| TrimChange {
+            treble,
+            ..TrimChange::default()
+        };
         assert_eq!(
-            audio::tone(Some("card"), Some(-3), None),
-            Ok(("card", Some(-3), None))
+            audio::tone(Some("card"), bass(Some(-3))),
+            Ok(("card", bass(Some(-3))))
         );
         assert_eq!(
-            audio::tone(None, Some(1), None),
+            audio::tone(Some("card"), mid(Some(2))),
+            Ok(("card", mid(Some(2))))
+        );
+        assert_eq!(
+            audio::tone(None, bass(Some(1))),
             Err("no output sent".into())
         );
         assert_eq!(
-            audio::tone(Some("card"), None, None),
+            audio::tone(Some("card"), TrimChange::default()),
             Err("nothing to change".into())
         );
-        assert!(audio::tone(Some("card"), Some(11), None).is_err());
-        assert!(audio::tone(Some("card"), None, Some(-11)).is_err());
+        assert!(audio::tone(Some("card"), bass(Some(11))).is_err());
+        assert!(audio::tone(Some("card"), mid(Some(11))).is_err());
+        assert!(audio::tone(Some("card"), treble(Some(-11))).is_err());
         assert_eq!(
             audio::profile(Some("night")),
             Ok(crate::host::tone::Profile::Night)

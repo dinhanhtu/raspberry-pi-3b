@@ -122,13 +122,15 @@ pub struct FxForm {
     pub next: Option<String>,
 }
 
-/// One output's bass and/or treble: `output` is `card` or a speaker's label.
+/// One output's bass, mid and/or treble: `output` is `card` or a speaker's label.
 #[derive(Debug, Deserialize)]
 pub struct ToneForm {
     #[serde(default)]
     pub output: Option<String>,
     #[serde(default)]
     pub bass: Option<i8>,
+    #[serde(default)]
+    pub mid: Option<i8>,
     #[serde(default)]
     pub treble: Option<i8>,
     #[serde(default)]

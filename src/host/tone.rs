@@ -10,9 +10,10 @@
 //
 // A profile is one curve for every output; each output then adds its own trim
 // on top, which is how one Bluetooth speaker that is thin or boomy is corrected
-// without touching the others. The trims are the two ends only: the "bass" trim
-// is the sub bass (31 and 63 Hz) and the "treble" trim the super treble
-// (16 kHz). The bands between belong to the profile alone.
+// without touching the others. There are three trims: "bass" is the sub bass
+// (31 and 63 Hz), "treble" the super treble (16 kHz), and "mid" the span between
+// them (250 Hz to 4 kHz in full, 125 Hz and 8 kHz at half weight so it joins
+// its neighbours without a step).
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -28,7 +29,7 @@ pub const EQ_DIR: &str = "/var/lib/pi-dash/eq";
 /// The key of the wired card's trims; a speaker's key is its sink label.
 pub const CARD: &str = "card";
 
-/// The largest sub-bass or super-treble trim, in dB either way.
+/// The largest trim, in dB either way.
 pub const TRIM_MAX: i8 = 10;
 
 /// The plugin's control names, lowest band first.
@@ -50,10 +51,12 @@ const BANDS: [&str; 10] = [
 const UNITY: f32 = 62.0;
 const DB_PER_STEP: f32 = 0.72;
 
-/// How strongly each band follows the sub-bass and the super-treble trim. Only
-/// the lowest two and the highest band move: a band of the EQ is about an
-/// octave wide, so its own neighbours already feel the skirt.
+/// How strongly each band follows the sub-bass, mid and super-treble trims. The
+/// ends move only their own bands: a band of the EQ is about an octave wide, so
+/// its own neighbours already feel the skirt. The mid trim's outer bands are at
+/// half so a mid cut does not leave a notch beside an untouched bass.
 const BASS: [f32; 10] = [1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+const MID: [f32; 10] = [0.0, 0.0, 0.5, 1.0, 1.0, 1.0, 1.0, 1.0, 0.5, 0.0];
 const TREBLE: [f32; 10] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -100,11 +103,20 @@ impl Profile {
     }
 }
 
-/// One output's sub-bass (`bass`) and super-treble (`treble`) trim, in dB.
+/// One output's sub-bass (`bass`), `mid` and super-treble (`treble`) trim, in dB.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Trim {
     pub bass: i8,
+    pub mid: i8,
     pub treble: i8,
+}
+
+/// A request to move some of an output's trims; `None` leaves that one alone.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TrimChange {
+    pub bass: Option<i8>,
+    pub mid: Option<i8>,
+    pub treble: Option<i8>,
 }
 
 /// The gain of every band for a profile and a trim, in dB. The curve is shifted
@@ -113,7 +125,9 @@ pub struct Trim {
 pub fn gains(profile: Profile, trim: Trim) -> [f32; 10] {
     let mut gains = profile.curve();
     for (band, gain) in gains.iter_mut().enumerate() {
-        *gain += f32::from(trim.bass) * BASS[band] + f32::from(trim.treble) * TREBLE[band];
+        *gain += f32::from(trim.bass) * BASS[band]
+            + f32::from(trim.mid) * MID[band]
+            + f32::from(trim.treble) * TREBLE[band];
     }
     let peak = gains.iter().copied().fold(f32::MIN, f32::max).max(0.0);
     for gain in &mut gains {
@@ -210,13 +224,17 @@ struct Inner {
 
 static INNER: OnceLock<Mutex<Inner>> = OnceLock::new();
 
-/// `trim<TAB>key<TAB>bass<TAB>treble` per output. The profile is not saved: the
+/// `trim<TAB>key<TAB>bass<TAB>treble<TAB>mid` per output (the mid column came
+/// last so a file written before it still reads). The profile is not saved: the
 /// Pi starts on Music every time, and the trims are the speaker corrections
 /// that outlast a reboot.
 pub fn render(trims: &BTreeMap<String, Trim>) -> String {
     let mut text = String::new();
     for (key, trim) in trims {
-        text.push_str(&format!("trim\t{key}\t{}\t{}\n", trim.bass, trim.treble));
+        text.push_str(&format!(
+            "trim\t{key}\t{}\t{}\t{}\n",
+            trim.bass, trim.treble, trim.mid
+        ));
     }
     text
 }
@@ -231,11 +249,16 @@ pub fn parse(text: &str) -> BTreeMap<String, Trim> {
             let key = parts.next().map(str::trim).unwrap_or_default();
             let bass = parts.next().and_then(|v| v.trim().parse::<i8>().ok());
             let treble = parts.next().and_then(|v| v.trim().parse::<i8>().ok());
+            let mid = parts
+                .next()
+                .and_then(|v| v.trim().parse::<i8>().ok())
+                .unwrap_or_default();
             if let (false, Some(bass), Some(treble)) = (key.is_empty(), bass, treble) {
                 trims.insert(
                     key.to_string(),
                     Trim {
                         bass: bass.clamp(-TRIM_MAX, TRIM_MAX),
+                        mid: mid.clamp(-TRIM_MAX, TRIM_MAX),
                         treble: treble.clamp(-TRIM_MAX, TRIM_MAX),
                     },
                 );
@@ -332,9 +355,9 @@ pub fn set_profile(profile: Profile) -> Result<(), String> {
     crate::host::fx::release_equaliser()
 }
 
-/// Move one output's bass and/or treble; `None` leaves that half alone. Like a
-/// profile, it turns off a reverb or enhancer that would bypass it.
-pub fn set_trim(key: &str, bass: Option<i8>, treble: Option<i8>) -> Result<(), String> {
+/// Move some of one output's trims. Like a profile, it turns off a reverb or
+/// enhancer that would bypass it.
+pub fn set_trim(key: &str, change: TrimChange) -> Result<(), String> {
     {
         let mut inner = ready()?.lock().expect("tone lock");
         let Some(output) = inner
@@ -346,10 +369,13 @@ pub fn set_trim(key: &str, bass: Option<i8>, treble: Option<i8>) -> Result<(), S
             return Err(format!("no output named {key:?}"));
         };
         let mut trim = inner.trims.get(key).copied().unwrap_or_default();
-        if let Some(bass) = bass {
+        if let Some(bass) = change.bass {
             trim.bass = bass.clamp(-TRIM_MAX, TRIM_MAX);
         }
-        if let Some(treble) = treble {
+        if let Some(mid) = change.mid {
+            trim.mid = mid.clamp(-TRIM_MAX, TRIM_MAX);
+        }
+        if let Some(treble) = change.treble {
             trim.treble = treble.clamp(-TRIM_MAX, TRIM_MAX);
         }
         inner.trims.insert(key.to_string(), trim);
@@ -368,9 +394,14 @@ mod tests {
         for profile in Profile::ALL {
             for bass in [-TRIM_MAX, 0, TRIM_MAX] {
                 for treble in [-TRIM_MAX, 0, TRIM_MAX] {
-                    let gains = gains(profile, Trim { bass, treble });
-                    let peak = gains.iter().copied().fold(f32::MIN, f32::max);
-                    assert!(peak <= 0.0 + f32::EPSILON, "{profile:?} {bass} {treble}");
+                    for mid in [-TRIM_MAX, 0, TRIM_MAX] {
+                        let gains = gains(profile, Trim { bass, mid, treble });
+                        let peak = gains.iter().copied().fold(f32::MIN, f32::max);
+                        assert!(
+                            peak <= 0.0 + f32::EPSILON,
+                            "{profile:?} {bass} {mid} {treble}"
+                        );
+                    }
                 }
             }
         }
@@ -395,7 +426,7 @@ mod tests {
             Profile::Night,
             Trim {
                 bass: -6,
-                treble: 0,
+                ..Trim::default()
             },
         );
         assert_eq!(bassy[0], flat[0] - 6.0);
@@ -405,14 +436,34 @@ mod tests {
         let bright = gains(
             Profile::Night,
             Trim {
-                bass: 0,
                 treble: -4,
+                ..Trim::default()
             },
         );
         assert_eq!(bright[9], flat[9] - 4.0);
         assert_eq!(bright[8], flat[8], "8 kHz is treble, not super treble");
         assert_eq!(bright[7], flat[7]);
         assert_eq!(bright[2], flat[2]);
+    }
+
+    #[test]
+    fn the_mid_trim_moves_the_span_between_the_ends() {
+        let flat = gains(Profile::Night, Trim::default());
+        let scooped = gains(
+            Profile::Night,
+            Trim {
+                mid: -6,
+                ..Trim::default()
+            },
+        );
+        for band in [3, 4, 5, 6, 7] {
+            assert_eq!(scooped[band], flat[band] - 6.0, "band {band}");
+        }
+        assert_eq!(scooped[2], flat[2] - 3.0, "125 Hz follows at half");
+        assert_eq!(scooped[8], flat[8] - 3.0, "8 kHz follows at half");
+        for band in [0, 1, 9] {
+            assert_eq!(scooped[band], flat[band], "band {band} is an end");
+        }
     }
 
     #[test]
@@ -438,6 +489,7 @@ mod tests {
             "HOCO".to_string(),
             Trim {
                 bass: -3,
+                mid: -2,
                 treble: 4,
             },
         );
@@ -449,6 +501,7 @@ mod tests {
             trims.get("Fosi"),
             Some(&Trim {
                 bass: TRIM_MAX,
+                mid: 0,
                 treble: -TRIM_MAX
             })
         );

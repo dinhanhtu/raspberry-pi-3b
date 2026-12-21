@@ -431,7 +431,8 @@ tbody tr:last-child td { border-bottom: 0; }
 /* Bass and treble steppers under an output: label, minus, dB, plus. */
 .row.tone { flex-wrap: nowrap; gap: 8px; margin-top: 6px; }
 .row.tone form { display: contents; }
-.row.tone .lbl { flex: 0 0 4.2em; color: var(--muted); font-size: 13px; }
+.row.tone .lbl { flex: 0 0 6.4em; display: flex; flex-direction: column; line-height: 1.25; color: var(--muted); font-size: 13px; }
+.row.tone .hz { font-size: 11px; opacity: .75; }
 .row.tone button.tiny { flex: 0 0 auto; min-width: 40px; padding: 0 10px; }
 .row.tone .tone-db { flex: 1 1 0; text-align: center; font-size: 13px; }
 
