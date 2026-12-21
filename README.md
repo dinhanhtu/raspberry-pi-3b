@@ -171,6 +171,12 @@ write `1`/`0` to `/run/pi-dash/airplay.state`, which is what the dashboard
 trusts. Between tracks the receiver keeps streaming keep-alive noise, so the
 audio level cannot say whether anyone is listening.
 
+The start hook is `deploy/pidash-play-begin`, not a bare `echo`: after marking
+the session it waits `/var/lib/pi-dash/prime_ms` milliseconds (3000 by default,
+0 turns it off) before the receiver plays. The router opens the Bluetooth player
+in that gap and feeds it silence, so the speaker has woken before the first real
+audio instead of coming in late and catching up over about 20 s.
+
 It is an audio-only receiver: an iPad lists it as a sound output, and screen
 mirroring to it is not supported by shairport-sync.
 

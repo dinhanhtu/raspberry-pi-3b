@@ -1,0 +1,10 @@
+#!/bin/sh
+# shairport-sync's run_this_before_play_begins: playback starts only once this
+# returns. Marking the session first lets the router open the Bluetooth player
+# and feed it silence, so the speaker has woken before the first real audio.
+# A speaker that wakes after the wired path starts plays late, then catches up.
+# prime_ms is the wait in milliseconds; absent or 0 means no wait.
+echo 1 > /run/pi-dash/airplay.state
+ms=$(cat /var/lib/pi-dash/prime_ms 2>/dev/null || echo 0)
+[ "$ms" -gt 0 ] 2>/dev/null && sleep "$(awk "BEGIN{print $ms/1000}")"
+exit 0

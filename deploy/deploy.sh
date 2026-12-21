@@ -64,6 +64,7 @@ echo "==> deploying to $TARGET"
 rsync -az "$BIN" "$TARGET:/tmp/pi-dash.new"
 rsync -az deploy/pi-dash.service "$TARGET:/tmp/pi-dash.service"
 rsync -az deploy/alsa-pi-dash-eq.conf "$TARGET:/tmp/alsa-pi-dash-eq.conf"
+rsync -az deploy/pidash-play-begin "$TARGET:/tmp/pidash-play-begin"
 ssh "$TARGET" '
 set -e
 # Keep the binary that is running now; a failed start below rolls back to it.
@@ -86,6 +87,12 @@ sudo systemd-tmpfiles --create /etc/tmpfiles.d/pi-dash.conf
 sudo install -d -m 0755 /etc/systemd/system/shairport-sync.service.d
 printf "[Service]\nExecStartPre=-/bin/sh -c \"echo 0 > /run/pi-dash/airplay.state\"\n" \
     | sudo tee /etc/systemd/system/shairport-sync.service.d/pi-dash.conf >/dev/null
+# The receiver start hook wakes the Bluetooth speakers before audio flows (see
+# deploy/pidash-play-begin). The wait defaults to 3 s once, then belongs to the user.
+sudo install -m 0755 /tmp/pidash-play-begin /usr/local/bin/pidash-play-begin
+rm -f /tmp/pidash-play-begin
+if [ ! -e /var/lib/pi-dash/prime_ms ]; then echo 3000 | sudo tee /var/lib/pi-dash/prime_ms >/dev/null; fi
+sudo sed -i "s#^\(\s*run_this_before_play_begins = \).*#\1\"/usr/local/bin/pidash-play-begin\";#" /etc/shairport-sync.conf
 sudo systemctl daemon-reload
 # Sound profiles and tone: ALSA equal plugin (CAPS Eq10). The dashboard falls
 # back to a plain asound.conf without it, so a failed install never mutes the Pi.
