@@ -33,6 +33,7 @@ import android.window.OnBackInvokedDispatcher;
 public class MainActivity extends Activity {
     private static final String PREFS = "pi-dash";
     private static final String KEY_PAGE = "page";
+    private static final String KEY_LAN = "lan";
     private static final String KEY_USER = "user";
     private static final String KEY_PASS = "pass";
     private static final long RETRY_MS = 4000;
@@ -110,7 +111,9 @@ public class MainActivity extends Activity {
         if (looking) return;
         looking = true;
         new Thread(() -> {
-            String[] all = Addresses.CANDIDATES;
+            String lan = Lan.find(prefs.getString(KEY_LAN, null));
+            if (lan != null) prefs.edit().putString(KEY_LAN, lan).apply();
+            String[] all = Addresses.withLan(lan);
             String[] notes = new String[all.length];
             int at;
             try {
@@ -119,18 +122,18 @@ public class MainActivity extends Activity {
                 Thread.currentThread().interrupt();
                 return;
             }
-            ui.post(() -> arrived(at < 0 ? null : all[at], notes));
+            ui.post(() -> arrived(at < 0 ? null : all[at], all, notes));
         }).start();
     }
 
-    private void arrived(String best, String[] notes) {
+    private void arrived(String best, String[] all, String[] notes) {
         looking = false;
         if (isDestroyed()) return;
         if (best == null) {
             // A page already up keeps standing while a re-ask finds nothing; only a phone with no page keeps looking.
             if (origin == null) {
                 StringBuilder why = new StringBuilder(getString(R.string.looking));
-                for (int i = 0; i < notes.length; i++) why.append("\n\n").append(Addresses.CANDIDATES[i]).append("\n").append(notes[i]);
+                for (int i = 0; i < notes.length; i++) why.append("\n\n").append(all[i]).append("\n").append(notes[i]);
                 status.setText(why);
                 status.setVisibility(View.VISIBLE);
                 ui.postDelayed(this::connect, RETRY_MS);

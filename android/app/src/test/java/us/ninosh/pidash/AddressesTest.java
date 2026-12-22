@@ -12,6 +12,14 @@ public class AddressesTest {
     private static final String LAN = "http://10.0.0.5:8080";
 
     @Test
+    public void aFoundWifiAddressIsAskedBeforeTheFixedOnes() {
+        assertEquals(LAN, Addresses.withLan(LAN)[0]);
+        assertEquals(Addresses.CANDIDATES.length + 1, Addresses.withLan(LAN).length);
+        assertEquals(Addresses.CANDIDATES[0], Addresses.withLan(LAN)[1]);
+        assertEquals(Addresses.CANDIDATES, Addresses.withLan(null));
+    }
+
+    @Test
     public void onlyTheSameSchemeHostAndPortStaysInTheApp() {
         assertTrue(Addresses.sameOrigin(TAILNET, TAILNET + "/library?x=1"));
         assertTrue(Addresses.sameOrigin(TAILNET, "https://PI.tail.ts.net:443/system")); // case and the default port

@@ -6,16 +6,26 @@ import java.net.URI;
 final class Addresses {
     private Addresses() {}
 
-    /** In order of preference. The tailnet name is https, which the page needs to record the microphone; the other two
-     * are plain http, for a phone that is on the Pi's Wi-Fi (the LAN address is the router's lease, so it may move)
-     * or on Tailscale without MagicDNS. The public name is last: it works from any network but asks for the
-     * dashboard's password, so it is the way in only when the Pi is not reachable directly. */
+    /** In order of preference, after the Pi's address on the phone's own Wi-Fi when {@link Lan} finds one (see
+     * {@link #withLan}): that is the shortest path, and it moves with the router's lease so it is never written
+     * here. The tailnet name is https, which the page needs to record the microphone, so calibrate by microphone
+     * needs the phone to be off the Pi's Wi-Fi. The tailnet IP serves a phone on Tailscale without MagicDNS. The
+     * public name is last: it works from any network but asks for the dashboard's password, so it is the way in only
+     * when the Pi is not reachable directly. */
     static final String[] CANDIDATES = {
         "https://raspberrypi-1.tail433491.ts.net",
-        "http://10.96.13.94:8080",
         "http://100.89.17.83:8080",
         "https://pi-dash.ninosh.us",
     };
+
+    /** The addresses to ask, the Pi's own Wi-Fi address (when there is one) before the fixed ones. */
+    static String[] withLan(String lan) {
+        if (lan == null) return CANDIDATES;
+        String[] all = new String[CANDIDATES.length + 1];
+        all[0] = lan;
+        System.arraycopy(CANDIDATES, 0, all, 1, CANDIDATES.length);
+        return all;
+    }
 
     /** Whether `url` is on `origin`: the page stays in the app, anything else is handed to the phone's browser. */
     static boolean sameOrigin(String origin, String url) {
