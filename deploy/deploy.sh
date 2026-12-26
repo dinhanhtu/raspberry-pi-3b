@@ -84,8 +84,11 @@ printf "d /run/pi-dash 0755 root root -\np /run/pi-dash/card.pcm 0666 root root 
 sudo systemd-tmpfiles --create /etc/tmpfiles.d/pi-dash.conf
 # A receiver restart ends whatever session it was in: without this the state
 # file could keep saying "AirPlay owns the outputs" with nothing playing.
+# Wi-Fi can come up minutes after boot (a phone hotspot, a slow router) and a receiver
+# started before wlan0 has an address finds no MAC and advertises device id 0000... for the
+# whole run. Wait for the address, bounded so a wired Pi still starts.
 sudo install -d -m 0755 /etc/systemd/system/shairport-sync.service.d
-printf "[Service]\nExecStartPre=-/bin/sh -c \"echo 0 > /run/pi-dash/airplay.state\"\n" \
+printf "[Service]\nExecStartPre=-/usr/bin/timeout 60 /bin/sh -c \"until ip -4 -o addr show dev wlan0 | grep -q .; do sleep 1; done\"\nExecStartPre=-/bin/sh -c \"echo 0 > /run/pi-dash/airplay.state\"\n" \
     | sudo tee /etc/systemd/system/shairport-sync.service.d/pi-dash.conf >/dev/null
 # The receiver start hook wakes the Bluetooth speakers before audio flows (see
 # deploy/pidash-play-begin). The wait defaults to 3 s once, then belongs to the user.
