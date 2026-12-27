@@ -99,7 +99,19 @@ pub fn basename(path: &str) -> &str {
 /// per Bluetooth speaker `scripts/pi-bt-output.sh` wrote.
 pub fn outputs(cfg: &Config) -> Result<Vec<MpdOutput>, MpdError> {
     let mut conn = connect(cfg)?;
-    Ok(outputs_from(&conn.command("outputs", &[])?))
+    let outputs = outputs_from(&conn.command("outputs", &[])?);
+    Ok(with_wired_switch(outputs, crate::host::wired::muted()))
+}
+
+/// The wired output is always on in MPD (the meter listens to it), so its
+/// switch is the stage's mute, not MPD's flag.
+pub fn with_wired_switch(mut outputs: Vec<MpdOutput>, muted: bool) -> Vec<MpdOutput> {
+    for output in &mut outputs {
+        if output.name == crate::host::shape::OUTPUT {
+            output.enabled = output.enabled && !muted;
+        }
+    }
+    outputs
 }
 
 /// `outputs` repeats `outputid` before each entry's own keys, so it is the head
@@ -367,6 +379,20 @@ mod tests {
         assert_eq!(outputs[1].id, 2);
         assert_eq!(outputs[1].name, "HOCO HC35");
         assert!(!outputs[1].enabled);
+    }
+
+    #[test]
+    fn the_wired_switch_follows_the_mute_not_mpd() {
+        let on = |name: &str| MpdOutput {
+            id: 1,
+            name: name.into(),
+            enabled: true,
+        };
+        let outputs = with_wired_switch(vec![on("USB DAC"), on("HOCO HC35")], true);
+        assert!(!outputs[0].enabled);
+        assert!(outputs[1].enabled);
+        let outputs = with_wired_switch(vec![on("USB DAC")], false);
+        assert!(outputs[0].enabled);
     }
 
     #[test]

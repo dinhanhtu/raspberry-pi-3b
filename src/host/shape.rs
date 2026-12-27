@@ -318,7 +318,7 @@ fn stream(inner: &Inner, file: File) {
             stage.stop();
             return;
         }
-        match stage.pass(inner, &file) {
+        match stage.pass(inner, &file, super::wired::muted()) {
             Ok(true) => last_data = Instant::now(),
             Ok(false) => {
                 // Idle: give the device back. Holding the card open in silence
@@ -373,13 +373,25 @@ impl Default for Stage {
 impl Stage {
     /// Take at most one run of frames from the FIFO, hold the delay and hand
     /// the player what it will take. `Ok(false)` means no new audio this pass.
-    fn pass(&mut self, inner: &Inner, file: &File) -> std::io::Result<bool> {
+    fn pass(&mut self, inner: &Inner, file: &File, muted: bool) -> std::io::Result<bool> {
         let Some(mut chunk) = read_frame(file, &mut self.carry) else {
             // No new frames, but a player that took less than offered last
             // pass still gets its backlog: the FIFO never waits for it.
-            self.feed(inner)?;
+            if !muted {
+                self.feed(inner)?;
+            }
             return Ok(false);
         };
+        if muted {
+            // Switched off: the card is let go and nothing is delayed, but the
+            // meter still follows the stream, at the player's own level.
+            super::meter::record(&chunk);
+            self.stop();
+            self.ring = Ring::default();
+            self.applied = usize::MAX;
+            self.primed = false;
+            return Ok(true);
+        }
         let shape = *inner.shape.lock().expect("shape lock");
         let target = shape.frames();
         if !self.primed {
@@ -701,6 +713,45 @@ mod tests {
         // Junk in a hand-edited file falls back to the defaults, not to zero.
         assert_eq!(parse("garbage\nlevel=loud\n"), Shape::default());
         assert_eq!(parse(""), Shape::default());
+    }
+
+    fn test_inner() -> Inner {
+        Inner {
+            shape: Mutex::new(Shape::default()),
+            file: Mutex::new(PathBuf::new()),
+            error: Mutex::new(None),
+            generation: AtomicU64::new(0),
+            ready: AtomicBool::new(false),
+            repaired: Mutex::new(None),
+        }
+    }
+
+    /// A pipe standing in for the FIFO, with `bytes` already written to it.
+    fn pipe_with(bytes: &[u8]) -> File {
+        use std::os::unix::io::FromRawFd;
+        let mut fds = [0; 2];
+        assert_eq!(unsafe { libc::pipe(fds.as_mut_ptr()) }, 0);
+        let mut writer = unsafe { File::from_raw_fd(fds[1]) };
+        std::io::Write::write_all(&mut writer, bytes).expect("write pipe");
+        unsafe { File::from_raw_fd(fds[0]) }
+    }
+
+    #[test]
+    fn a_muted_stage_meters_the_stream_and_plays_none_of_it() {
+        let loud: Vec<u8> = (0..FRAME * 64).map(|i| [0x00, 0x40][i % 2]).collect();
+        let before = super::super::meter::since(0).seq;
+        let mut stage = Stage {
+            primed: true,
+            pending: vec![1; FRAME],
+            ..Stage::default()
+        };
+        let busy = stage
+            .pass(&test_inner(), &pipe_with(&loud), true)
+            .expect("pass");
+        assert!(busy);
+        assert!(stage.pending.is_empty() && stage.child.is_none() && !stage.primed);
+        let heard = super::super::meter::since(before);
+        assert!(heard.seq > before && heard.peak[0] >= 16_384);
     }
 
     #[test]

@@ -20,7 +20,13 @@ pub fn set_output(cfg: &Config, name: &str, enabled: bool) -> Result<Vec<MpdOutp
         return Err(MpdError(format!("no output named {name:?}")));
     };
     let mut conn = super::client::connect(cfg)?;
-    let verb = if enabled {
+    let wired = output.name == crate::host::shape::OUTPUT;
+    if wired {
+        crate::host::wired::set_muted(!enabled);
+    }
+    // MPD keeps the wired output on either way, so a speaker played alone
+    // still reaches the meter; also undoes an older "off" it had saved.
+    let verb = if enabled || wired {
         "enableoutput"
     } else {
         "disableoutput"
@@ -136,6 +142,22 @@ mod tests {
         let stub = StubMpd::start(vec![]);
         let err = simple(&cfg_for(&stub), "rm -rf").unwrap_err();
         assert!(err.0.contains("unknown transport"));
+    }
+
+    #[tokio::test]
+    async fn switching_the_wired_output_off_only_mutes_it() {
+        let outputs = b"outputid: 0\noutputname: USB DAC\noutputenabled: 0\n\
+outputid: 1\noutputname: HOCO HC35\noutputenabled: 1\nOK\n";
+        // `disableoutput` is not scripted: sending it would fail the call.
+        let stub = StubMpd::start(vec![
+            ("outputs", outputs.to_vec()),
+            ("enableoutput", b"OK\n".to_vec()),
+        ]);
+        let listed = set_output(&cfg_for(&stub), "USB DAC", false).unwrap();
+        let muted = crate::host::wired::muted();
+        crate::host::wired::set_muted(false);
+        assert!(muted);
+        assert!(!listed[0].enabled && listed[1].enabled);
     }
 
     #[tokio::test]

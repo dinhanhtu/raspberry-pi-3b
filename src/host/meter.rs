@@ -2,8 +2,10 @@
 //
 // The delay stage already holds every frame that reaches the card, so the
 // meter reads there, after the delay and the level: the needle moves when the
-// speakers do, not when MPD decoded the sample. Audio that never passes the
-// stage (AirPlay takes the card over) is not metered.
+// speakers do, not when MPD decoded the sample. With the wired speaker switched
+// off the stage meters MPD's stream as it arrives, so a Bluetooth speaker played
+// alone still moves it. Audio that never passes the stage and the wired path
+// (Bluetooth outputs of an AirPlay session) is not metered.
 //
 // A phone asks a few times a second, and a chunk is a few dozen milliseconds,
 // so an answer covers every chunk since the one the phone saw last: a peak
