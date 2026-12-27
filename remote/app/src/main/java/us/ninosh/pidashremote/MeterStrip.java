@@ -17,7 +17,8 @@ import org.json.JSONObject;
  * a flickering meter must not raise the connection banner. AirPlay never passes the Pi's delay stage, so it is not metered.
  */
 final class MeterStrip extends View {
-    private static final long POLL_MS = 120;
+    /** Between answers only: the next ask follows the last answer at once, so the rate is the network's, not a timer's. */
+    private static final long POLL_MS = 30;
     private static final int SEGMENTS = 36;
 
     private final Remote remote;
@@ -93,16 +94,14 @@ final class MeterStrip extends View {
         remote.read("/native/meter?since=" + seq, reply -> {
             inFlight = false;
             if (!polling) return;
-            long now = SystemClock.uptimeMillis();
-            int dt = (int) Math.min(500, now - last);
-            last = now;
             int[] l = {0, 0, 0, 0};
             if (reply.ok()) {
                 JSONObject v = (JSONObject) reply.value;
                 l = levels(v);
                 seq = v.optLong("seq", seq);
             }
-            for (int i = 0; i < 2; i++) channel[i].step(Ballistics.db(l[i]), Ballistics.db(l[2 + i]), dt);
+            // dt 0: an answer only raises; the fall belongs to the frames, so it is smooth between answers.
+            for (int i = 0; i < 2; i++) channel[i].step(Ballistics.db(l[i]), Ballistics.db(l[2 + i]), 0);
             invalidate();
             handler.postDelayed(this::ask, POLL_MS);
         });
@@ -110,6 +109,15 @@ final class MeterStrip extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
+        long now = SystemClock.uptimeMillis();
+        int dt = (int) Math.min(100, now - last);
+        last = now;
+        boolean moving = false;
+        for (Ballistics b : channel) {
+            b.step(Ballistics.FLOOR_DB, Ballistics.FLOOR_DB, dt);
+            moving |= b.peak > Ballistics.FLOOR_DB;
+        }
+        if (moving && polling) postInvalidateOnAnimation();
         float pad = Ui.dp(getContext(), 12), gap = Ui.dp(getContext(), 2);
         float row = (getHeight() - pad - gap) / 2, label = Ui.dp(getContext(), 14);
         float w = getWidth() - 2 * pad - label;

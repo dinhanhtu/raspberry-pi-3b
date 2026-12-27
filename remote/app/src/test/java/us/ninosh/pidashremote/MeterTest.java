@@ -26,6 +26,17 @@ public class MeterTest {
     }
 
     @Test
+    public void sinkingInFramesLandsWhereOneBigStepDoes() {
+        Ballistics frames = new Ballistics(), once = new Ballistics();
+        frames.step(-10f, -10f, 0);
+        once.step(-10f, -10f, 0);
+        for (int i = 0; i < 25; i++) frames.step(Ballistics.FLOOR_DB, Ballistics.FLOOR_DB, 20);
+        once.step(Ballistics.FLOOR_DB, Ballistics.FLOOR_DB, 500);
+        assertEquals(once.level, frames.level, 0.01f);
+        assertEquals(once.peak, frames.peak, 0.01f);
+    }
+
+    @Test
     public void aPeakIsHeldThenSinksSlowerAndNeverBelowTheBar() {
         Ballistics b = new Ballistics();
         b.step(-30f, -6f, 100);
