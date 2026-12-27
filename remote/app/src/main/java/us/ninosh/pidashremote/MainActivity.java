@@ -98,8 +98,8 @@ public final class MainActivity extends Activity implements Host {
     }
 
     private void found(Finder.Found f) {
-        if (f == null) {
-            showNotice("Cannot find the Pi on Wi-Fi, Tailscale or the internet.", "Retry");
+        if (f.origin == null) {
+            showNotice(f.why, "Retry");
         } else if (Addresses.needsPassword(f.origin) && !prefs.hasLogin()) {
             showLogin(f.origin, "The Pi is reachable only through its public name, which asks for a password.");
         } else {

@@ -83,6 +83,10 @@ final class Lan {
         }
     }
 
+    static boolean onWifi() {
+        return ownWifi() != null;
+    }
+
     /** The phone's IPv4 address on its Wi-Fi, or null. Read from the interface so that no permission is needed
      * and a Tailscale tunnel that is up does not hide it. */
     private static byte[] ownWifi() {
