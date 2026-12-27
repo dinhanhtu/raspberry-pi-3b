@@ -160,7 +160,7 @@ fn Card(
     let max = duration.round().max(1.0);
 
     rsx! {
-        section { class: "card full",
+        section { class: "card full keep",
             div { class: "spread",
                 h2 { "Now playing" }
                 span { class: "row",
