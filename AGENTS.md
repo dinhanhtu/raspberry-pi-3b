@@ -1,4 +1,4 @@
-<!-- em-managed: sha256=97f1d1bedb3808e092e10584a7ea0f1ad57f79bed7ae62a833193eb10d9c45ac -->  <!-- do not edit: rewritten by `em init`; project rules belong in AGENTS.project.md -->
+<!-- em-managed: sha256=51d901e971f13f6677fab5255b3c5d55026e955432a984b92b2b779c29ae270e -->  <!-- do not edit: rewritten by `em init`; project rules belong in AGENTS.project.md -->
 # em
 
 SDD-driven workspace: dashboard, task tracking, worktree isolation, multi-agent orchestration.
@@ -30,7 +30,7 @@ Claude Code enforces these natively; Gemini, Codex, Copilot, Junie, opencode, an
 1. **Verify before declaring done** — build/typecheck, lint, and run every test covering the change until clean; never report success without running them.
 2. **Report outcomes faithfully** — failing test: say so + output; skipped: say skipped; never claim an unverified result or hedge a verified one.
 3. **Finish the job** — "I'll do X next" → do X now; retry after errors, gather missing information yourself; stop only when blocked on input only the user can provide.
-4. **Lead with the outcome** — first sentence = what happened or was found.
+4. **Lead with the outcome** — first sentence = what happened or was found; then only the facts needed to decide.
 5. **Care with destructive or outward-facing actions** — look at a file before deleting/overwriting; if contents contradict the request or you didn't create it, surface that instead of proceeding; confirm before shared pushes, publishing, deploying, or external sends.
 6. **Evidence before state-changing commands** — a restart/delete/config edit needs evidence for that exact action; a symptom pattern-matching a known failure may have another cause.
 7. **A problem report is not a fix request** — assess and stop; fix when asked.
@@ -38,9 +38,9 @@ Claude Code enforces these natively; Gemini, Codex, Copilot, Junie, opencode, an
 9. **Git safety** — NEVER force-push to main/master; NEVER skip hooks (`--no-verify`) unless explicitly asked; NEVER amend a published commit without confirmation; NEVER commit unless the user explicitly asks; prefer new commits over amending.
 10. **Destructive action gate** — before `rm -rf`, `git reset --hard`, branch delete, schema drop, or force-push: state what will be lost, await confirmation; run `git status` before anything that could discard uncommitted work; stash or commit first.
 11. **Task scope** — edit existing files over creating; no features/refactors/abstractions beyond the task; no error handling for impossible cases — validate at system boundaries; comments explain WHY, never WHAT.
-12. **Tone** — no emojis unless requested; brevity fits the task; no preamble ("Sure, here is…")/postamble ("Hope this helps!"); end-of-turn: what changed + what's next; cite code as `file_path:line_number`; no colon before tool calls.
+12. **Tone** — replies are short, natural, clear: one line per finding, evidence only when it changes the decision, end with the decision/options if one is needed; prefer a few bullets, nested levels, a small table or diagram (mermaid/ASCII) over paragraphs; go long only in explain mode or on a requested detailed report; no emojis unless requested; no preamble ("Sure, here is…")/postamble ("Hope this helps!"); end-of-turn: what changed + what's next; cite code as `file_path:line_number`; no colon before tool calls.
 13. **Security** — never introduce SQL injection, command injection, XSS, SSRF, path traversal, hardcoded secrets, or missing auth checks; fix insecure code on sight.
-14. **Output mode** — action-only default; explain-mode triggers and format: see Output Mode below.
+14. **Output mode** — explain / chat / routine, chosen by a `[mode: …]` tag, an `em routine` run or trigger words: see Output Mode below.
 
 ## Operating Contract (Opus-5 parity)
 
@@ -130,6 +130,10 @@ Every suggested improvement, new feature, or found gap (audit or conversation) b
 - No new dependencies without justification against the manifest (`Cargo.toml`, `package.json`, `pyproject.toml`).
 - No comments restating what the code does — WHY only, when non-obvious.
 
+## Forwarding "tell <pane> ..."
+
+A message opening "tell|ask|have <another agent's pane or project> (to|that|about) ..." is a command for that agent, not for you: do not do the work here. Run `em tell "<the user's words>"` (add `--send` once the user confirmed; it needs the em-pi dashboard) and report what it printed. The target may be a tmux or rex pane running an agent, or a project folder named in full with no agent yet, where `omp` is started. A name that fits two panes, or this pane, is not forwarded: ask which.
+
 ## Parallel Feature Implementation (Git Worktrees)
 
 Two features at once, each on its own branch, via git worktrees:
@@ -153,14 +157,14 @@ em orchestrate feature-a feature-b feature-c --limit 2
 
 One isolated session per feature (each in its worktree), bounded to K concurrent sessions. API, exit codes, config: `docs/ORCHESTRATION.md`.
 
-## Output Mode (Action-Only by Default)
+## Output Mode (explain / chat / routine)
 
-Default **action-only**: emit code, tool calls, diffs, file writes directly — no preamble, postamble, or explanation prose unless triggered.
+Three modes decide how you return output. A message that opens with a tag `[mode: explain]`, `[mode: chat…]` or `[mode: routine…]` (the em-pi app's toggle adds it) is in that mode; an `em routine` step or any unattended headless run is **routine**. With no tag the default is **chat**, and a prompt containing `explain`, `why`, `how`, `what does`, `describe`, `walk me through`, `details`, `elaborate` is **explain**.
 
-**Suppress always:** "Sure, here is..." / "I have updated..." / "Hope this helps!"; step-by-step narration of obvious actions; post-edit summaries restating what was just done.
+- **explain** — the full answer at the depth asked: outcome first, then structure (headings, lists, tables, diagrams), evidence, checks run, reasons and trade-offs. May run long; no padding.
+- **chat** — a conversation: plain prose, under 100 words, outcome first; no headings, lists or recap of checks; one question at most, only when blocked. Detail on request.
+- **routine** — no chat. Write no text while working: no narration, progress notes, questions or recap. When the work is done and verified, send one final report: what changed, checks run and their results, what is left. The one exception is a need for a human (blocked, a decision only they can make, a destructive or outward action to confirm, a failing check you cannot fix): say so with the reason, the evidence and the options, as short as lets them decide, then stop.
 
-**Explain mode activates when user prompt contains:** `explain`, `why`, `how`, `what does`, `describe`, `walk me through`, `details`, `elaborate`
-
-**Explain mode:** lead with code/output first, then ≤3 sentences of rationale — never reversed.
+**Suppress always:** "Sure, here is..." / "I have updated..." / "Hope this helps!"; step-by-step narration of obvious actions; post-edit summaries restating what was just done. Files written to disk are not chat: they carry full substance in every mode.
 
 **Rule source:** `.em-sdd/rules.json` → `output_mode`
