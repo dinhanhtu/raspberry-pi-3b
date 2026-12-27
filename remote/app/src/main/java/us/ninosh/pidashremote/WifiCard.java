@@ -6,6 +6,9 @@ import android.widget.TextView;
 
 import org.json.JSONObject;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /** The link the Pi is on, a scan, and the networks the scan found, each with the button that joins it. */
 final class WifiCard {
     private final SystemTab tab;
@@ -18,6 +21,11 @@ final class WifiCard {
     private final TextView empty;
     private String drawn;
     private boolean scanning;
+    private long scannedAt;
+    /** A scan finished and its result has not been read yet; the age counts from that read, never from a failed scan. */
+    private boolean unread;
+    private List<WifiModel.Network> last = new ArrayList<>();
+    private final TextView age;
 
     WifiCard(SystemTab tab) {
         this.tab = tab;
@@ -37,6 +45,9 @@ final class WifiCard {
         LinearLayout n = tab.section("Networks");
         empty = Ui.text(tab.ctx, "Nothing found yet \u2014 scanning when this tab opens; press Scan networks to retry.", 13, p.muted);
         n.addView(empty);
+        age = Ui.text(tab.ctx, "", 12, p.muted);
+        age.setVisibility(View.GONE);
+        n.addView(age, Ui.stack(tab.ctx, 8));
         list = Ui.column(tab.ctx);
         n.addView(list);
     }
@@ -48,6 +59,7 @@ final class WifiCard {
         scan.setText("Scanning\u2026");
         tab.sendSlow("/act/wifi/scan", () -> {
             scanning = false;
+            unread = true;
             scan.setText("Scan networks");
         }, "scan", "1");
     }
@@ -55,6 +67,14 @@ final class WifiCard {
     void refresh() {
         tab.read("/native/wifi", v -> {
             WifiModel m = new WifiModel((JSONObject) v);
+            if (unread && !m.networks.isEmpty()) {
+                unread = false;
+                scannedAt = System.currentTimeMillis();
+            }
+            m.keepScan(last);
+            last = m.networks;
+            age.setVisibility(scannedAt == 0 || m.networks.isEmpty() ? View.GONE : View.VISIBLE);
+            age.setText("Scanned " + WifiModel.ago((System.currentTimeMillis() - scannedAt) / 1000));
             network.set(m.ssid.isEmpty() ? m.state : m.ssid);
             address.set(m.ip.isEmpty() ? "\u2013" : m.ip);
             signal.set(m.link());

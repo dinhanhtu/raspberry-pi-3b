@@ -4,6 +4,8 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import java.util.List;
+
 import org.json.JSONObject;
 import org.junit.Test;
 
@@ -83,5 +85,27 @@ public class HostCardsTest {
         WifiModel m = new WifiModel(status);
         assertFalse(m.connected());
         assertEquals("disconnected", m.link());
+    }
+
+    @Test
+    public void anExpiredScanKeepsTheLastListUntilANewerOneArrives() throws Exception {
+        List<WifiModel.Network> last = new WifiModel(Fixtures.value("wifi.json")).networks;
+        JSONObject expired = new JSONObject().put("status", new JSONObject().put("state", "connected"));
+        WifiModel m = new WifiModel(expired);
+        m.keepScan(last);
+        assertEquals(last.size(), m.networks.size());
+
+        WifiModel fresh = new WifiModel(Fixtures.value("wifi.json"));
+        fresh.networks.remove(0);
+        fresh.keepScan(last);
+        assertEquals(last.size() - 1, fresh.networks.size());
+    }
+
+    @Test
+    public void theListSaysHowOldItIs() {
+        assertEquals("just now", WifiModel.ago(2));
+        assertEquals("40 s ago", WifiModel.ago(40));
+        assertEquals("3 min ago", WifiModel.ago(200));
+        assertEquals("2 h ago", WifiModel.ago(7300));
     }
 }

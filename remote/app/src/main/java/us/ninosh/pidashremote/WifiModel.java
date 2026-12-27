@@ -54,6 +54,19 @@ final class WifiModel {
         for (JSONObject o : Json.objects(v, "scanned")) networks.add(new Network(o));
     }
 
+    /** The Pi forgets a scan after three minutes, so the page keeps the last list it saw until a newer scan replaces it. */
+    void keepScan(List<Network> last) {
+        if (networks.isEmpty()) networks.addAll(last);
+    }
+
+    /** "5 s ago", "3 min ago": how old the list on screen is. */
+    static String ago(long seconds) {
+        if (seconds < 5) return "just now";
+        if (seconds < 60) return seconds + " s ago";
+        if (seconds < 3600) return seconds / 60 + " min ago";
+        return seconds / 3600 + " h ago";
+    }
+
     boolean connected() {
         return state.equals("connected");
     }
