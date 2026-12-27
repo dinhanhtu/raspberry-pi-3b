@@ -43,8 +43,10 @@ final class AudioModel {
     final String cardControl;
     final int cardLevel;
     final boolean cardMuted;
+    final ToneModel tone;
 
     AudioModel(JSONObject v) {
+        tone = new ToneModel(v.optJSONObject("tone"));
         for (JSONObject o : Json.objects(v, "outputs")) outputs.add(new Output(o));
         for (JSONObject o : Json.objects(v, "sinks")) sinks.add(new Sink(o));
         JSONObject status = v.optJSONObject("stage");
@@ -82,6 +84,6 @@ final class AudioModel {
         StringBuilder s = new StringBuilder().append(cardControl).append('/').append(maxDelayMs);
         for (Output o : outputs) s.append('|').append(o.name);
         for (Sink k : sinks) s.append('|').append(k.label).append(k.control);
-        return s.toString();
+        return s.append('#').append(tone.signature()).toString();
     }
 }

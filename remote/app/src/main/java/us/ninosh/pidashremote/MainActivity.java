@@ -10,9 +10,9 @@ import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 
-/** The single activity: finding the Pi, the password screen for the public name, or the four tabs. */
+/** The single activity: finding the Pi, the password screen for the public name, or the five tabs. */
 public final class MainActivity extends Activity implements Host {
-    private static final String[] TITLES = {"Player", "Queue", "Library", "Speakers"};
+    private static final String[] TITLES = {"Player", "Queue", "Library", "Speakers", "System"};
 
     private Prefs prefs;
     private FrameLayout root;
@@ -124,7 +124,7 @@ public final class MainActivity extends Activity implements Host {
             prefs.clearLogin();
             showLogin(origin, "The Pi did not accept that user or password.");
         });
-        tabs = new Tab[] {new PlayerTab(this), new QueueTab(this), new LibraryTab(this), new SpeakersTab(this)};
+        tabs = new Tab[] {new PlayerTab(this), new QueueTab(this), new LibraryTab(this), new SpeakersTab(this), new SystemTab(this)};
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
         banner = new Banner(this, this::retry);

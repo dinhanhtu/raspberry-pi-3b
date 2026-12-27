@@ -32,7 +32,7 @@ final class TabBar extends LinearLayout {
         }
     }
 
-    /** Tab `index` is also the tint index: the four tabs and four tints line up. */
+    /** Tab `index` is also the tint index: the tabs and the tints line up. */
     void select(int index) {
         for (int i = 0; i < buttons.length; i++) {
             boolean on = i == index;

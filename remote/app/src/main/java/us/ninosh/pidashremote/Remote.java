@@ -16,6 +16,7 @@ final class Remote {
     }
 
     private static final ExecutorService WRITES = Executors.newSingleThreadExecutor(Remote::daemon);
+    private static final ExecutorService SLOW = Executors.newSingleThreadExecutor(Remote::daemon);
     private static final ExecutorService READS = Executors.newFixedThreadPool(3, Remote::daemon);
 
     private final PiApi api;
@@ -44,6 +45,11 @@ final class Remote {
 
     void write(String path, Done done, String... pairs) {
         submit(WRITES, () -> api.post(path, pairs), done);
+    }
+
+    /** A write that may run for tens of seconds, kept off the thread the quick ones share. */
+    void writeSlow(String path, Done done, String... pairs) {
+        submit(SLOW, () -> api.post(path, pairs), done);
     }
 
     /** After this, no answer reaches its caller: the connection it belonged to is replaced. */

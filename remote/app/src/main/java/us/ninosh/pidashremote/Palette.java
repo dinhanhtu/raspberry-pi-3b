@@ -3,9 +3,9 @@ package us.ninosh.pidashremote;
 /** The dashboard's Wada palette (assets/style.css :root), light and dark, as opaque colours: Android has no
  * translucent card over a backdrop, so each wash is mixed ahead of time. Pure, so the mixes are unit-tested. */
 final class Palette {
-    static final int PLAYER = 0, QUEUE = 1, LIBRARY = 2, SPEAKERS = 3;
-    /** --tint-1..4: sea green, orange yellow, aconite violet, peach red. One per tab, as the web cards have one each. */
-    private static final int[] TINTS = {0xFF00B49B, 0xFFFCB315, 0xFFA36AA5, 0xFFF15A30};
+    static final int PLAYER = 0, QUEUE = 1, LIBRARY = 2, SPEAKERS = 3, SYSTEM = 4;
+    /** --tint-1..4: sea green, orange yellow, aconite violet, peach red, then a blue for System. One per tab, as the web cards have one each. */
+    private static final int[] TINTS = {0xFF00B49B, 0xFFFCB315, 0xFFA36AA5, 0xFFF15A30, 0xFF3F8FD6};
     private static final int BLACK = 0xFF111314, SLATE = 0xFF34454C, GRAY = 0xFFB6BFC1, WHITE = 0xFFFFFFFF;
 
     final int bg, surface, text, muted, good, bad;

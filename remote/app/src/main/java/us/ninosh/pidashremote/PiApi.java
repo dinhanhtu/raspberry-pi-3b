@@ -39,7 +39,8 @@ final class PiApi {
         try {
             conn = (HttpURLConnection) new URL(origin + path).openConnection();
             conn.setConnectTimeout(5000);
-            conn.setReadTimeout(10000);
+            // A write can run as long as joining a network does (35 s on the Pi); a read never should.
+            conn.setReadTimeout(form == null ? 10000 : 45000);
             conn.setInstanceFollowRedirects(false);
             if (authorization != null) conn.setRequestProperty("Authorization", authorization);
             if (form != null) {

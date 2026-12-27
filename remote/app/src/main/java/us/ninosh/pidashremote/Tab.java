@@ -71,6 +71,16 @@ abstract class Tab {
         }, pairs);
     }
 
+    /** A write the Pi takes seconds over (a scan, joining a network, pairing): it has its own thread so the sliders keep
+     * working meanwhile, and `done` (may be null) runs when the Pi answers. */
+    final void sendSlow(String path, Runnable done, String... pairs) {
+        host.remote().writeSlow(path, reply -> {
+            host.check(reply);
+            if (done != null) done.run();
+            refreshSoon();
+        }, pairs);
+    }
+
     /** A GET that fills the tab; a failed or errored read leaves what is shown. */
     final void read(String path, java.util.function.Consumer<Object> apply) {
         host.remote().read(path, reply -> {

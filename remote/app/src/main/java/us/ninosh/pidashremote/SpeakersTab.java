@@ -20,6 +20,10 @@ final class SpeakersTab extends Tab {
     private final LinearLayout root;
     private final List<SwitchRow> outputs = new ArrayList<>();
     private final List<SinkRows> sinks = new ArrayList<>();
+    private final List<ToneControls> tones = new ArrayList<>();
+    private final List<ChoiceRow> effects = new ArrayList<>();
+    private ChoiceRow profile;
+    private TextView toneNote;
     private SliderRow level;
     private SliderRow delay;
     private SliderRow card;
@@ -72,6 +76,9 @@ final class SpeakersTab extends Tab {
         root.removeAllViews();
         outputs.clear();
         sinks.clear();
+        tones.clear();
+        effects.clear();
+        profile = null;
         card = null;
         mute = null;
         if (!m.outputs.isEmpty()) {
@@ -80,6 +87,7 @@ final class SpeakersTab extends Tab {
                 outputs.add(toggle(c, o.name, (on, self) -> send("/act/audio/output", self, "name", o.name, "on", on ? "1" : "0")));
             }
         }
+        if (m.tone.installed) buildSound(m.tone);
         LinearLayout wired = section("Wired output");
         note = Ui.text(ctx, "", 12, Ui.pal(ctx).muted);
         wired.addView(note);
@@ -89,6 +97,7 @@ final class SpeakersTab extends Tab {
             card = slider(wired, "Card volume (" + m.cardControl + ")", 100, 1, "%", true, (v, self) -> send("/act/audio/volume", self, "level", String.valueOf(v)));
             mute = toggle(wired, "Mute the card", (on, self) -> send("/act/audio/mute", self, "muted", on ? "1" : "0"));
         }
+        tone(wired, "card", m);
         for (AudioModel.Sink s : m.sinks) {
             SinkRows r = new SinkRows();
             LinearLayout c = section("Speaker: " + s.label);
@@ -97,7 +106,32 @@ final class SpeakersTab extends Tab {
             if (s.control != null) {
                 r.volume = slider(c, "Speaker volume", 100, 1, "%", false, (v, self) -> send("/act/bluetooth/volume", self, "control", s.control, "level", String.valueOf(v)));
             }
+            tone(c, s.label, m);
             sinks.add(r);
+        }
+    }
+
+    /** The profile and effects apply to every output, so they sit apart from the per-output tone. */
+    private void buildSound(ToneModel t) {
+        LinearLayout c = section("Sound");
+        profile = choice(c, "Sound profile", "", t.profiles, (id, self) -> send("/act/audio/profile", self, "profile", id));
+        for (ToneModel.Effect e : t.effects) {
+            effects.add(choice(c, e.label, e.hint, e.options, (id, self) -> send("/act/audio/fx", self, "effect", e.key, "choice", id)));
+        }
+        toneNote = Ui.text(ctx, "Reverb and Enhance take the place of the sound profile and tone. Pick a profile or move a tone to switch them off; Spatial works with all of them.", 12, Ui.pal(ctx).muted);
+        c.addView(toneNote, Ui.stack(ctx, 8));
+    }
+
+    private ChoiceRow choice(LinearLayout into, String name, String hint, List<ToneModel.Choice> options, ChoiceRow.Send send) {
+        ChoiceRow row = new ChoiceRow(ctx, name, hint, options, tint, send);
+        into.addView(row.view, Ui.stack(ctx, 8));
+        return row;
+    }
+
+    private void tone(LinearLayout into, String output, AudioModel m) {
+        if (m.tone.installed && m.tone.trim(output) != null) {
+            tones.add(new ToneControls(ctx, into, tint, output, m.tone.maxTrim,
+                    (band, v, self) -> send("/act/audio/trim", self, "output", output, band, String.valueOf(v))));
         }
     }
 
@@ -118,5 +152,11 @@ final class SpeakersTab extends Tab {
             r.delay.set(s.delayMs);
             if (r.volume != null && s.volume >= 0) r.volume.set(s.volume);
         }
+        if (profile != null) {
+            profile.set(m.tone.profile);
+            for (int i = 0; i < effects.size(); i++) effects.get(i).set(m.tone.effects.get(i).current);
+            toneNote.setVisibility(m.tone.replacesProfile() ? View.VISIBLE : View.GONE);
+        }
+        for (ToneControls t : tones) t.bind(m.tone);
     }
 }
