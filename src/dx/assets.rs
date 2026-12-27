@@ -64,6 +64,7 @@ mod served {
 <meta charset="utf-8" />
 <title>pi-dash</title>
 <script>{theme}</script>
+<script>{fold}</script>
 </head>
 <body>
 <div id="main"></div>
@@ -71,7 +72,8 @@ mod served {
 </body>
 </html>"#,
             script = crate::dx::bundle::script(),
-            theme = THEME_SYNC
+            theme = THEME_SYNC,
+            fold = crate::dx::fold::FOLD
         )
     }
 

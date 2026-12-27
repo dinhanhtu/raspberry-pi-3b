@@ -264,6 +264,12 @@ main > .card:nth-child(6n) { --tint: var(--tint-6); }
     color: var(--muted);
 }
 
+.card h2[role="button"] { cursor: pointer; user-select: none; }
+.card h2[role="button"]::after { content: "▾"; display: inline-block; margin-left: 8px; opacity: 0.6; transition: transform 150ms ease; }
+.card.folded h2[role="button"]::after { transform: rotate(-90deg); }
+.card.folded > :not(.fold-head) { display: none; }
+.card.folded h2 { margin-bottom: 0; }
+
 .hero { display: flex; gap: 14px; align-items: center; }
 .cover { width: 92px; height: 92px; flex: none; border-radius: 14px; object-fit: cover; background: var(--surface-2); border: 1px solid var(--border); }
 .titles { min-width: 0; display: grid; gap: 2px; }
