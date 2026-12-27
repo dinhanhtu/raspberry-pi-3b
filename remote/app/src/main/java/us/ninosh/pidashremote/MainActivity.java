@@ -135,6 +135,7 @@ public final class MainActivity extends Activity implements Host {
             pages.addView(t.view());
         }
         column.addView(pages, new LinearLayout.LayoutParams(-1, 0, 1));
+        column.addView(new MeterStrip(this, remote));
         bar = new TabBar(this, TITLES, this::select);
         column.addView(bar);
         content.addView(column);

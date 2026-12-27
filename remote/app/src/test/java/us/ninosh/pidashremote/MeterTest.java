@@ -1,0 +1,47 @@
+package us.ninosh.pidashremote;
+
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.Test;
+
+public class MeterTest {
+    @Test
+    public void theScaleRunsFromTheFloorToFullScale() {
+        assertEquals(Ballistics.FLOOR_DB, Ballistics.db(0), 0f);
+        assertEquals(0f, Ballistics.db(32768), 0.001f);
+        assertEquals(-6.02f, Ballistics.db(16384), 0.01f);
+        assertEquals(0f, Ballistics.fraction(Ballistics.FLOOR_DB), 0f);
+        assertEquals(1f, Ballistics.fraction(0f), 0f);
+    }
+
+    @Test
+    public void aBarRisesAtOnceAndSinksAtAFixedRate() {
+        Ballistics b = new Ballistics();
+        b.step(-10f, -10f, 120);
+        assertEquals(-10f, b.level, 0f);
+        b.step(Ballistics.FLOOR_DB, Ballistics.FLOOR_DB, 500);
+        assertEquals(-28f, b.level, 0.01f); // 36 dB/s for half a second
+    }
+
+    @Test
+    public void aPeakIsHeldThenSinksSlowerAndNeverBelowTheBar() {
+        Ballistics b = new Ballistics();
+        b.step(-30f, -6f, 100);
+        b.step(Ballistics.FLOOR_DB, Ballistics.FLOOR_DB, 500);
+        assertEquals(-6f, b.peak, 0f); // still held
+        b.step(Ballistics.FLOOR_DB, Ballistics.FLOOR_DB, 500);
+        b.step(Ballistics.FLOOR_DB, Ballistics.FLOOR_DB, 500);
+        b.step(Ballistics.FLOOR_DB, Ballistics.FLOOR_DB, 500); // hold over: 18 dB/s
+        assertEquals(-6f - 9f, b.peak, 0.01f);
+        b.step(-5f, -5f, 100);
+        assertTrue(b.peak >= b.level);
+    }
+
+    @Test
+    public void thePisAnswerGivesLevelsPerChannelAndSilenceWhenItIsEmpty() throws Exception {
+        assertArrayEquals(new int[] {50, 9000, 100, 20000}, MeterStrip.levels(Fixtures.value("meter.json")));
+        assertArrayEquals(new int[4], MeterStrip.levels(new org.json.JSONObject()));
+    }
+}

@@ -28,6 +28,7 @@ pub fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
         .route("/native/system", get(|| answer(api::panel_system())))
         .route("/native/bluetooth", get(|| answer(api::panel_bluetooth())))
         .route("/native/wifi", get(|| answer(api::panel_wifi())))
+        .route("/native/meter", get(meter))
         .route("/native/search", get(search))
         .route("/native/browse", get(browse))
 }
@@ -38,6 +39,17 @@ struct Ask {
     q: String,
     #[serde(default)]
     path: String,
+}
+
+#[derive(Deserialize)]
+struct Since {
+    #[serde(default)]
+    since: u64,
+}
+
+/// The wired output's levels since the chunk the app saw last, the same answer the page's meter polls.
+async fn meter(Query(ask): Query<Since>) -> Response {
+    answer(api::meter_read(ask.since)).await
 }
 
 async fn search(Query(ask): Query<Ask>) -> Response {
@@ -123,6 +135,24 @@ mod tests {
                 "{uri}: {body}"
             );
         }
+    }
+
+    /// Silence is an answer of zeros, so the app's bars sink instead of freezing on the last reading.
+    #[tokio::test]
+    async fn the_meter_answers_levels_for_both_channels() {
+        let (status, body) = get_json(routes::<()>(), "/native/meter?since=0").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body["value"]["peak"].as_array().map(Vec::len),
+            Some(2),
+            "{body}"
+        );
+        assert_eq!(
+            body["value"]["rms"].as_array().map(Vec::len),
+            Some(2),
+            "{body}"
+        );
+        assert!(body["value"]["seq"].is_u64(), "{body}");
     }
 
     /// The tunnel's password covers these reads like the pages: a phone on the
