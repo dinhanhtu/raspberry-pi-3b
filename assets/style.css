@@ -229,8 +229,8 @@ main:has(.meter-pin[data-edge="top"]) { padding-top: var(--gap); }
 }
 
 .card {
-    background: var(--surface);
-    border: 1px solid var(--border);
+    background: linear-gradient(135deg var(--in-oklab), color-mix(in srgb, var(--tint, var(--accent)) 16%, transparent), transparent 70%), var(--surface);
+    border: 1px solid color-mix(in srgb, var(--tint, var(--accent)) 32%, var(--border));
     border-radius: var(--radius);
     padding: 14px 16px;
     backdrop-filter: var(--glass-blur);
@@ -261,7 +261,7 @@ main > .card:nth-child(6n) { --tint: var(--tint-6); }
     font-weight: 700;
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    color: var(--muted);
+    color: color-mix(in srgb, var(--tint, var(--accent)) 55%, var(--text));
 }
 
 .card h2[role="button"] { cursor: pointer; user-select: none; }
