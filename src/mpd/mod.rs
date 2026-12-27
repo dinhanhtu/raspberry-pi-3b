@@ -11,6 +11,7 @@ use std::time::Duration;
 
 pub mod actions;
 pub mod client;
+pub mod queue;
 #[cfg(test)]
 pub mod stub;
 

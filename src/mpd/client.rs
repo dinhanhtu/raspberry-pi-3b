@@ -87,7 +87,7 @@ fn lookup(pairs: &[(String, String)], key: &str) -> String {
         .unwrap_or_default()
 }
 
-fn num<T: std::str::FromStr>(pairs: &[(String, String)], key: &str, default: T) -> T {
+pub(super) fn num<T: std::str::FromStr>(pairs: &[(String, String)], key: &str, default: T) -> T {
     lookup(pairs, key).parse().unwrap_or(default)
 }
 

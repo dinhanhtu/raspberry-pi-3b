@@ -24,7 +24,7 @@ use crate::config::Config;
 #[cfg(feature = "server")]
 use crate::host::{airplay, audio, bluetooth, calib, library, meter, shape, sinks, tone, wifi};
 #[cfg(feature = "server")]
-use crate::mpd::client;
+use crate::mpd::{client, queue};
 #[cfg(feature = "server")]
 use crate::scans;
 
@@ -84,6 +84,36 @@ pub async fn panel_queue() -> Result<Read<QueueRead>, ServerFnError> {
         Ok(Ok((entries, length, pos))) => Read::ok(QueueRead::new(entries, pos, length)),
         Ok(Err(err)) => Read::failed(err.0),
         Err(err) => Read::failed(format!("queue task failed: {err}")),
+    })
+}
+
+/// The saved queues, by name.
+#[server]
+pub async fn panel_saved() -> Result<Read<Vec<String>>, ServerFnError> {
+    let cfg = Config::from_env();
+    let read = tokio::task::spawn_blocking(move || queue::saved(&cfg)).await;
+    Ok(match read {
+        Ok(Ok(names)) => Read::ok(names),
+        Ok(Err(err)) => Read::failed(err.0),
+        Err(err) => Read::failed(format!("saved queues task failed: {err}")),
+    })
+}
+
+/// The songs matching a search. An empty search is no search, not an error.
+#[server]
+pub async fn panel_search(q: String) -> Result<Read<Browse>, ServerFnError> {
+    if q.trim().is_empty() {
+        return Ok(Read::ok(Browse::default()));
+    }
+    let cfg = Config::from_env();
+    let read = tokio::task::spawn_blocking(move || queue::search(&cfg, &q)).await;
+    Ok(match read {
+        Ok(Ok(files)) => Read::ok(Browse::from(client::BrowseLevel {
+            files,
+            ..client::BrowseLevel::default()
+        })),
+        Ok(Err(err)) => Read::failed(err.0),
+        Err(err) => Read::failed(format!("search task failed: {err}")),
     })
 }
 
@@ -209,6 +239,8 @@ mod tests {
             "panel_system",
             "panel_library",
             "panel_browse",
+            "panel_saved",
+            "panel_search",
             "panel_calib",
         ] {
             assert!(

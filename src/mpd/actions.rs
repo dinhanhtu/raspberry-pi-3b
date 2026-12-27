@@ -62,7 +62,9 @@ pub fn play_pos(cfg: &Config, pos: i64) -> Result<(), MpdError> {
     Ok(())
 }
 
-/// Append one database file (or a whole directory) to the queue.
+/// Append one database file (or a whole directory) to the queue. With `replace`
+/// the queue is emptied first and the new songs start playing: "Play now" that
+/// only queued would leave the player stopped.
 pub fn add(cfg: &Config, path: &str, replace: bool) -> Result<(), MpdError> {
     let clean = clean_path(path)?;
     let target = if clean.is_empty() {
@@ -75,6 +77,10 @@ pub fn add(cfg: &Config, path: &str, replace: bool) -> Result<(), MpdError> {
         conn.command("clear", &[])?;
     }
     conn.command("add", &[target])?;
+    if replace {
+        conn.command("play", &["0"])
+            .map_err(|_| MpdError(format!("there are no songs under {target:?} to play")))?;
+    }
     Ok(())
 }
 
@@ -143,7 +149,28 @@ mod tests {
     async fn add_replaces_only_when_asked() {
         let stub = StubMpd::start(vec![("clear", b"OK\n".to_vec()), ("add", b"OK\n".to_vec())]);
         add(&cfg_for(&stub), "Rock/", false).unwrap();
+        // `play` is not scripted, so a plain add that started playing would fail.
+    }
+
+    #[tokio::test]
+    async fn a_replacing_add_starts_the_new_queue() {
+        let stub = StubMpd::start(vec![
+            ("clear", b"OK\n".to_vec()),
+            ("add", b"OK\n".to_vec()),
+            ("play", b"OK\n".to_vec()),
+        ]);
         add(&cfg_for(&stub), "/Rock/", true).unwrap();
+    }
+
+    #[tokio::test]
+    async fn replacing_with_an_empty_folder_says_so() {
+        let stub = StubMpd::start(vec![
+            ("clear", b"OK\n".to_vec()),
+            ("add", b"OK\n".to_vec()),
+            ("play", b"ACK [2@0] {play} Bad song index\n".to_vec()),
+        ]);
+        let err = add(&cfg_for(&stub), "Empty", true).unwrap_err();
+        assert!(err.0.contains("no songs under"), "{}", err.0);
     }
 
     #[tokio::test]

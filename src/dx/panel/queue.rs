@@ -16,6 +16,7 @@ use crate::dx::draft::Draft;
 use crate::dx::flash::{FlashSlot, settle};
 use crate::dx::held::Held;
 use crate::dx::nudge::Nudge;
+use crate::dx::panel::queue_tools::{Clear, Remove};
 use crate::dx::poll;
 use crate::dx::post;
 use crate::dx::read::{QueueEntry, QueueRead};
@@ -44,6 +45,7 @@ pub fn Queue() -> Element {
                         h2 { "Queue" }
                         if read.value.length > 0 {
                             span { class: "muted small mono", "{window(&read.value)}" }
+                            Clear { path: path.clone() }
                         }
                     }
                     if let Some(text) = read.error.clone() {
@@ -123,6 +125,7 @@ fn Row(current: bool, entry: QueueEntry, path: String) -> Element {
                     span { class: "time", "{detail}" }
                 }
             }
+            Remove { pos, path: path.clone() }
         }
     }
 }

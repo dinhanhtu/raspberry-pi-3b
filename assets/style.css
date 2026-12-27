@@ -333,6 +333,10 @@ button.danger:hover { border-color: var(--bad); }
 .queue button:hover { background: var(--surface-2); }
 .queue .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .queue .time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.queue li { display: flex; align-items: center; gap: 4px; }
+.queue li > form:first-child { flex: 1; min-width: 0; }
+.queue button.rm { width: auto; display: block; padding: 7px 12px; color: var(--muted); }
+.list li > form.row { margin-top: 6px; }
 .queue li.cur button { background: color-mix(in oklab, var(--accent) 14%, transparent); color: var(--accent-text); font-weight: 600; }
 
 .grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); }

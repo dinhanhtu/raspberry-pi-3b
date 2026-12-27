@@ -224,9 +224,20 @@ const JSON_ANSWERS: [&str; 7] = [
 /// route that reboots only on a confirmed post.
 const RESTART_FORM: &str = "/act/system/reboot";
 
+/// The queue tools, which the topcoat build never had: clear, remove one song,
+/// the play modes and the saved queues. Only the player page posts them.
+const QUEUE_FORMS: [&str; 6] = [
+    "/act/queue/clear",
+    "/act/queue/forget",
+    "/act/queue/mode",
+    "/act/queue/remove",
+    "/act/queue/restore",
+    "/act/queue/save",
+];
+
 /// The routes whose rule refuses a body with nothing in it, so posting one is
 /// an answer and no action: every field they read is required.
-const REFUSES_EMPTY: [&str; 18] = [
+const REFUSES_EMPTY: [&str; 23] = [
     "/act/audio/boost",
     "/act/audio/card",
     "/act/audio/delay",
@@ -244,6 +255,11 @@ const REFUSES_EMPTY: [&str; 18] = [
     "/act/player/play",
     "/act/player/seek",
     "/act/player/volume",
+    "/act/queue/forget",
+    "/act/queue/mode",
+    "/act/queue/remove",
+    "/act/queue/restore",
+    "/act/queue/save",
     RESTART_FORM,
 ];
 
@@ -1090,7 +1106,11 @@ async fn every_route_the_fixture_recorded_is_a_post_that_answers_in_front_of_the
                 .collect()
         })
         .unwrap_or_default();
-    for extra in JSON_ANSWERS.into_iter().chain(TONE_FORMS) {
+    for extra in JSON_ANSWERS
+        .into_iter()
+        .chain(TONE_FORMS)
+        .chain(QUEUE_FORMS)
+    {
         paths.insert(extra.to_string());
     }
     paths.insert(RESTART_FORM.to_string());

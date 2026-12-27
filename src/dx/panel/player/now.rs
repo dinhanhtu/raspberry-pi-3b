@@ -16,6 +16,7 @@ use crate::dx::draft::Draft;
 use crate::dx::flash::{FlashSlot, settle};
 use crate::dx::held::Held;
 use crate::dx::nudge::Nudge;
+use crate::dx::panel::queue_tools::Modes;
 use crate::dx::poll;
 use crate::dx::post;
 use crate::dx::read::{Player, Read, Track};
@@ -226,6 +227,7 @@ fn Card(
                 random: player.random,
                 path: path.clone(),
             }
+            Modes { repeat: player.repeat, random: player.random, path: path.clone() }
             Volume { volume: player.volume, level, path: path.clone() }
         }
     }

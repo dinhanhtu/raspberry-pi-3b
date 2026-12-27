@@ -26,6 +26,7 @@ pub mod forms;
 pub mod library;
 pub mod measurement;
 pub mod player;
+pub mod queue;
 pub mod reply;
 pub mod rules;
 pub mod system;
@@ -41,6 +42,12 @@ pub fn routes() -> Router<FullstackState> {
         .route("/act/player/play", post(player::play))
         .route("/act/player/add", post(player::add))
         .route("/act/player/load", post(player::load))
+        .route("/act/queue/clear", post(queue::clear))
+        .route("/act/queue/remove", post(queue::remove))
+        .route("/act/queue/mode", post(queue::mode))
+        .route("/act/queue/save", post(queue::save))
+        .route("/act/queue/restore", post(queue::restore))
+        .route("/act/queue/forget", post(queue::forget))
         .route("/act/audio/volume", post(audio::volume))
         .route("/act/audio/mute", post(audio::mute))
         .route("/act/audio/level", post(audio::level))

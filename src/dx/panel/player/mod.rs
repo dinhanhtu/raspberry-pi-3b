@@ -10,6 +10,7 @@ use dioxus::prelude::*;
 
 use crate::dx::panel::audio::Audio;
 use crate::dx::panel::queue::{FromLibrary, Queue};
+use crate::dx::panel::saved::Saved;
 
 #[component]
 pub fn Player() -> Element {
@@ -17,6 +18,7 @@ pub fn Player() -> Element {
         now::NowPlaying {}
         Queue {}
         FromLibrary {}
+        Saved {}
         Audio {}
     }
 }

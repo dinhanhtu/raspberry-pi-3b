@@ -27,17 +27,27 @@ fn level_path(query: &str) -> String {
 #[component]
 pub fn Browse() -> Element {
     let query = use_server_future(api::page_query)?;
-    let asked = level_path(
-        &query()
-            .and_then(std::result::Result::ok)
-            .unwrap_or_default(),
-    );
+    let query = query()
+        .and_then(std::result::Result::ok)
+        .unwrap_or_default();
+    let asked = level_path(&query);
+    let q = format::query_value(Some(&query), "q").unwrap_or_default();
     let level = use_server_future(move || api::panel_browse(asked.clone()))?;
+    let found = use_server_future({
+        let q = q.clone();
+        move || api::panel_search(q.clone())
+    })?;
     let read = level()
         .and_then(std::result::Result::ok)
         .unwrap_or_default();
+    let found = found()
+        .and_then(std::result::Result::ok)
+        .unwrap_or_default();
     rsx! {
-        Card { read }
+        super::search::Search { q: q.clone(), read: found }
+        if q.is_empty() {
+            Card { read }
+        }
     }
 }
 
@@ -95,7 +105,7 @@ fn Card(read: Read<Level>) -> Element {
                     a { class: "chip", href: browse_href(&parent), "↑ Up" }
                 }
                 if !folder.is_empty() {
-                    QueueForm { target: folder.clone(), next: here.clone(), now: false, label: "Queue this folder" }
+                    QueueForm { target: folder.clone(), next: here.clone(), now: true, label: "Queue this folder" }
                 }
                 a { class: "chip", href: "/", "Player" }
             }
@@ -105,9 +115,9 @@ fn Card(read: Read<Level>) -> Element {
             if !directories.is_empty() {
                 ul { class: "list",
                     for directory in directories {
-                        li { key: "{directory.path}", class: "spread",
+                        li { key: "{directory.path}",
                             a { class: "link", href: browse_href(&directory.path), "📁 {directory.name}" }
-                            QueueForm { target: directory.path.clone(), next: here.clone(), now: false, label: "Queue" }
+                            QueueForm { target: directory.path.clone(), next: here.clone(), now: true, label: "Queue" }
                         }
                     }
                 }
@@ -115,16 +125,7 @@ fn Card(read: Read<Level>) -> Element {
             if !files.is_empty() {
                 ul { class: "list",
                     for file in files {
-                        li { key: "{file.path}",
-                            div { class: "spread",
-                                div {
-                                    div { class: "t", "{file.title}" }
-                                    div { class: "muted small", "{file.artist}" }
-                                }
-                                span { class: "muted small mono", "{format::duration(file.time as f64)}" }
-                            }
-                            QueueForm { target: file.path.clone(), next: here.clone(), now: true, label: "Queue" }
-                        }
+                        super::search::FileRow { key: "{file.path}", file, next: here.clone() }
                     }
                 }
             }
@@ -132,14 +133,13 @@ fn Card(read: Read<Level>) -> Element {
     }
 }
 
-/// The add form of one entry. A file also offers "Play now" - the same post
-/// with `replace=1`; a folder or the level itself only queues.
+/// The add form of one entry. `now` adds "Play now" - the same post with
+/// `replace=1`, which empties the queue and starts the entry.
 #[component]
-fn QueueForm(target: String, next: String, now: bool, label: &'static str) -> Element {
+pub(super) fn QueueForm(target: String, next: String, now: bool, label: &'static str) -> Element {
     let slot = use_context::<FlashSlot>();
     let nudge = use_context::<Nudge>();
     let held = use_context::<Held>();
-    let style = if now { "margin-top:6px" } else { "" };
     // Each button of each entry says what its press did, until the Pi's own
     // answer is in.
     let queue_key = format!("browse:{target}:0");
@@ -174,7 +174,7 @@ fn QueueForm(target: String, next: String, now: bool, label: &'static str) -> El
     };
     let queue = press.clone();
     rsx! {
-        form { method: "post", action: "/act/player/add", class: "row", style: "{style}",
+        form { method: "post", action: "/act/player/add", class: "row",
             input { r#type: "hidden", name: "path", value: "{target}" }
             input { r#type: "hidden", name: "next", value: "{next}" }
             button {
