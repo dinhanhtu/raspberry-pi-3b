@@ -595,7 +595,9 @@ fn SinkRow(
 ) -> Element {
     let tone = if live { "good" } else { "" };
     let target = if enabled { "0" } else { "1" };
-    let toggle = if enabled { "Off" } else { "On" };
+    let target_word = if enabled { "off" } else { "on" };
+    let toggle = if enabled { "On" } else { "Off" };
+    let state = if enabled { "tiny on" } else { "tiny" };
     rsx! {
         div { class: "out",
             div { class: "spread",
@@ -606,7 +608,9 @@ fn SinkRow(
                     input { r#type: "hidden", name: "next", value: "{path}" }
                     button {
                         r#type: "submit",
-                        class: "tiny",
+                        class: "{state}",
+                        "aria-pressed": "{enabled}",
+                        title: "Tap to switch this speaker {target_word}",
                         onclick: move |evt: MouseEvent| {
                             evt.prevent_default();
                             on_toggle.call(());

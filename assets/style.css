@@ -313,6 +313,8 @@ button.primary {
 button.primary:hover:not(:disabled) { background: var(--accent-grad); border-color: color-mix(in oklab, var(--accent) 75%, white 25%); filter: brightness(1.05); }
 button.ghost { background: transparent; }
 button.tiny { min-height: 36px; padding: 0 14px; font-size: 13px; }
+/* A switch shows what it is now; lit means on. */
+button.tiny.on { background: var(--accent-grad); color: var(--accent-fg); box-shadow: var(--glow); }
 button[disabled] { opacity: 0.5; cursor: not-allowed; }
 button.danger { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 35%, var(--border)); }
 button.danger:hover { border-color: var(--bad); }

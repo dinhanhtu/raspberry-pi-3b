@@ -264,7 +264,7 @@ pub fn StereoMeter() -> Element {
                             scheme.set(next);
                             theme::apply(next);
                         },
-                        "{scheme().label()}"
+                        "Theme: {scheme().label()}"
                     }
                 }
             }
