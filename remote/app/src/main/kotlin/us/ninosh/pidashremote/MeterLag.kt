@@ -28,7 +28,7 @@ internal class Lag<T>(private val show: (T) -> Unit) {
     }
 
     internal companion object {
-        const val DEFAULT_MS = 150
+        const val DEFAULT_MS = 250
         const val STEP_MS = 25
         const val MAX_MS = 1000
     }
