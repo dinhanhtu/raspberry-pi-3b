@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 
 /** One press of the delay, kept inside what the meter holds. */
 internal fun lagMoved(now: Int, by: Int): Int = (now + by).coerceIn(0, Lag.MAX_MS)
@@ -23,7 +24,7 @@ internal fun MeterSync(pi: Pi, modifier: Modifier = Modifier) {
         pi.meterLag = lagMoved(pi.meterLag, by)
         prefs.saveMeterLagMs(pi.meterLag)
     }
-    Row(modifier.fillMaxWidth().padding(horizontal = Space.m), Arrangement.spacedBy(Space.xs, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().padding(horizontal = 12.dp), Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
         Text("Meter delay", style = Type.label, color = Ink.soft(tint))
         Chip("\u2212${Lag.STEP_MS}", false, { move(-Lag.STEP_MS) })
         Text(Steps.ms(pi.meterLag), style = Type.title, color = Ink.text)
