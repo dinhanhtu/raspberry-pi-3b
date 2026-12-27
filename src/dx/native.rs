@@ -25,6 +25,9 @@ pub fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
         .route("/native/queue", get(|| answer(api::panel_queue())))
         .route("/native/saved", get(|| answer(api::panel_saved())))
         .route("/native/audio", get(|| answer(api::panel_audio())))
+        .route("/native/system", get(|| answer(api::panel_system())))
+        .route("/native/bluetooth", get(|| answer(api::panel_bluetooth())))
+        .route("/native/wifi", get(|| answer(api::panel_wifi())))
         .route("/native/search", get(search))
         .route("/native/browse", get(browse))
 }
@@ -102,6 +105,24 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert!(body["error"].is_string(), "{body}");
         assert!(body["value"]["entries"].is_array(), "{body}");
+    }
+
+    /// The three host cards answer in the shape the app's models read, whatever
+    /// the host has: a Pi-less machine still gets the keys, with the reason beside.
+    #[tokio::test]
+    async fn the_host_cards_keep_their_shape_without_the_host() {
+        for (uri, key) in [
+            ("/native/system", "status"),
+            ("/native/bluetooth", "status"),
+            ("/native/wifi", "scanned"),
+        ] {
+            let (status, body) = get_json(routes::<()>(), uri).await;
+            assert_eq!(status, StatusCode::OK, "{uri}");
+            assert!(
+                body["value"][key].is_array() || body["value"][key].is_object(),
+                "{uri}: {body}"
+            );
+        }
     }
 
     /// The tunnel's password covers these reads like the pages: a phone on the
