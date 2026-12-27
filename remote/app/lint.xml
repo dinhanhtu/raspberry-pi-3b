@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- The Pi speaks plain http on the LAN and the tailnet; only the public name is forced to https. -->
+    <issue id="InsecureBaseConfiguration" severity="ignore" />
+    <!-- Banner and TabBar are built in code, never inflated from XML. -->
+    <issue id="ViewConstructor" severity="ignore" />
+</lint>

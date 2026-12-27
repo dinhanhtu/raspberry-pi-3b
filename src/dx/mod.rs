@@ -43,6 +43,8 @@ mod entry;
 pub mod media;
 #[cfg(feature = "server")]
 mod meter_ws;
+#[cfg(feature = "server")]
+mod native;
 /// The parity gate: the router asked what a browser asks, in process.
 #[cfg(all(test, feature = "server"))]
 mod parity;

@@ -1,0 +1,16 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- a play triangle between two Wada tint bars: the remote for the speaker -->
+    <path
+        android:fillColor="#FF00B49B"
+        android:pathData="M42,34 L42,74 L74,54 Z" />
+    <path
+        android:fillColor="#FFFCB315"
+        android:pathData="M30,36 L34,36 L34,72 L30,72 Z" />
+    <path
+        android:fillColor="#FFF15A30"
+        android:pathData="M78,36 L82,36 L82,72 L78,72 Z" />
+</vector>

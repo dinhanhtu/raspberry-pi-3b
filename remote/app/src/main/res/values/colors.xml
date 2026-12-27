@@ -1,0 +1,5 @@
+<resources>
+    <!-- The dashboard background (light): neutral gray 35% over white. -->
+    <color name="bg">#FFE5E9E9</color>
+    <color name="icon_bg">#FF111314</color>
+</resources>
