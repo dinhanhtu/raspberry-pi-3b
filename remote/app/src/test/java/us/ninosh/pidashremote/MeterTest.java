@@ -59,7 +59,8 @@ public class MeterTest {
     @Test
     public void theLooksCycleAndAnUnknownKeyIsTheFirst() {
         assertEquals(Look.NEEDLE, Look.BARS.next());
-        assertEquals(Look.BARS, Look.TALL.next());
+        assertEquals(Look.SPECTRUM, Look.TALL.next());
+        assertEquals(Look.BARS, Look.SPECTRUM.next());
         assertEquals(Look.TALL, Look.of("tall"));
         assertEquals(Look.BARS, Look.of(null));
         assertEquals(Look.BARS, Look.of("spiral"));

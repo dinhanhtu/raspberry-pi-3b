@@ -30,7 +30,12 @@ final class MeterScreen extends FrameLayout {
         Look[] look = {Look.of(prefs.meterLook())};
         meter.setLook(look[0]);
         LinearLayout column = Ui.column(a);
-        column.addView(meter, new LinearLayout.LayoutParams(-1, 0, 1)); // the buttons take their own row, so the meter never draws under them
+        SpectrumView spectrum = new SpectrumView(a, remote);
+        FrameLayout stage = new FrameLayout(a); // one of the two is shown, and only a shown one asks the Pi
+        stage.addView(meter, new LayoutParams(-1, -1));
+        stage.addView(spectrum, new LayoutParams(-1, -1));
+        show(look[0], meter, spectrum);
+        column.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1)); // the buttons take their own row, so the meter never draws under them
         addView(column, new LayoutParams(-1, -1));
         LinearLayout bar = Ui.row(a);
         TextView mode = Ui.chip(a, look[0].label, true, Palette.PLAYER);
@@ -38,6 +43,7 @@ final class MeterScreen extends FrameLayout {
             look[0] = look[0].next();
             prefs.saveMeterLook(look[0].key);
             meter.setLook(look[0]);
+            show(look[0], meter, spectrum);
             mode.setText(look[0].label);
         });
         TextView exit = Ui.chip(a, "Exit", false, Palette.PLAYER);
@@ -48,6 +54,11 @@ final class MeterScreen extends FrameLayout {
         bar.addView(exit, gap);
         bar.setPadding(Ui.dp(a, 20), Ui.dp(a, 12), Ui.dp(a, 20), Ui.dp(a, 16));
         column.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private static void show(Look look, MeterView meter, SpectrumView spectrum) {
+        meter.setVisibility(look == Look.SPECTRUM ? GONE : VISIBLE);
+        spectrum.setVisibility(look == Look.SPECTRUM ? VISIBLE : GONE);
     }
 
     static void open(Activity a, Remote remote, Runnable closed) {

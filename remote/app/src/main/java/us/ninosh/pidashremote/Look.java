@@ -1,8 +1,8 @@
 package us.ninosh.pidashremote;
 
-/** The meter's three looks, as the web page has them. The chosen one is kept in {@link Prefs}. */
+/** The meter's three looks, as the web page has them, and the spectrum, which only the app has. The chosen one is kept in {@link Prefs}. */
 enum Look {
-    BARS("Bars", "bars"), NEEDLE("Needle", "needle"), TALL("Tall", "tall");
+    BARS("Bars", "bars"), NEEDLE("Needle", "needle"), TALL("Tall", "tall"), SPECTRUM("Spectrum", "spectrum");
 
     final String label;
     final String key;
