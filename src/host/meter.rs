@@ -109,8 +109,9 @@ impl Meter {
     }
 }
 
-/// Note the S16_LE stereo frames the card is about to get.
+/// Note the S16_LE stereo frames the card is about to get (the spectrum listens at the same spot).
 pub fn record(bytes: &[u8]) {
+    super::spectrum::record(bytes);
     METER.lock().expect("meter lock").record(bytes);
 }
 

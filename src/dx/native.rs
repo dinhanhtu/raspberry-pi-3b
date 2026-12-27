@@ -29,6 +29,7 @@ pub fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
         .route("/native/bluetooth", get(|| answer(api::panel_bluetooth())))
         .route("/native/wifi", get(|| answer(api::panel_wifi())))
         .route("/native/meter", get(meter))
+        .route("/native/spectrum", get(spectrum))
         .route("/native/search", get(search))
         .route("/native/browse", get(browse))
 }
@@ -50,6 +51,11 @@ struct Since {
 /// The wired output's levels since the chunk the app saw last, the same answer the page's meter polls.
 async fn meter(Query(ask): Query<Since>) -> Response {
     answer(api::meter_read(ask.since)).await
+}
+
+/// The wired output's spectrum right now: bands, lowest first, in sample units like the meter.
+async fn spectrum() -> Response {
+    answer(async { Ok::<_, ServerFnError>(Read::ok(crate::host::spectrum::read())) }).await
 }
 
 async fn search(Query(ask): Query<Ask>) -> Response {
@@ -153,6 +159,14 @@ mod tests {
             "{body}"
         );
         assert!(body["value"]["seq"].is_u64(), "{body}");
+    }
+
+    #[tokio::test]
+    async fn the_spectrum_answers_one_value_per_band() {
+        let (status, body) = get_json(routes::<()>(), "/native/spectrum").await;
+        assert_eq!(status, StatusCode::OK);
+        let bands = body["value"]["bands"].as_array().expect("bands");
+        assert_eq!(bands.len(), crate::host::spectrum::BANDS, "{body}");
     }
 
     /// The tunnel's password covers these reads like the pages: a phone on the

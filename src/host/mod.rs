@@ -11,12 +11,14 @@ pub mod boost;
 // take needs lives in `crate::chirp`, shared with the wasm client, which is
 // what runs it: the server only recomputes the median to check a posted take.
 pub mod calib;
-pub mod library;
+pub mod fft;
 pub mod fx;
+pub mod library;
 pub mod meter;
 pub mod power;
 pub mod shape;
 pub mod sinks;
+pub mod spectrum;
 pub mod system;
 pub mod tone;
 pub mod wifi;
