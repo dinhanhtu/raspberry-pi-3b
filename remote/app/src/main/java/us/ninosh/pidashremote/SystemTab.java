@@ -30,6 +30,12 @@ final class SystemTab extends Tab {
         return c;
     }
 
+    /** Nothing lists networks until the Pi has scanned, so the list would sit empty on every visit. */
+    @Override
+    void shown() {
+        wifi.scan();
+    }
+
     @Override
     void refresh() {
         vitals.refresh();

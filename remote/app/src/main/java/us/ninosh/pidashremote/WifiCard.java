@@ -17,6 +17,7 @@ final class WifiCard {
     private final LinearLayout list;
     private final TextView empty;
     private String drawn;
+    private boolean scanning;
 
     WifiCard(SystemTab tab) {
         this.tab = tab;
@@ -26,10 +27,7 @@ final class WifiCard {
         address = new KeyValue(tab.ctx, c, "Address");
         signal = new KeyValue(tab.ctx, c, "Signal");
         scan = Ui.chip(tab.ctx, "Scan networks", false, tab.tint);
-        scan.setOnClickListener(v -> {
-            scan.setText("Scanning\u2026");
-            tab.sendSlow("/act/wifi/scan", () -> scan.setText("Scan networks"), "scan", "1");
-        });
+        scan.setOnClickListener(v -> scan());
         disconnect = Ui.chip(tab.ctx, "Disconnect", false, tab.tint);
         disconnect.setOnClickListener(v -> Ask.confirm(tab.ctx, "Disconnect the Pi from this network? If this app reaches it over Wi-Fi, it loses the Pi until it is joined again.",
                 "Disconnect", () -> tab.sendSlow("/act/wifi/disconnect", null)));
@@ -37,10 +35,21 @@ final class WifiCard {
         c.addView(Ui.text(tab.ctx, "Scanning briefly drops the link.", 12, p.muted), Ui.stack(tab.ctx, 4));
 
         LinearLayout n = tab.section("Networks");
-        empty = Ui.text(tab.ctx, "No scan yet \u2014 press Scan networks above.", 13, p.muted);
+        empty = Ui.text(tab.ctx, "Nothing found yet \u2014 scanning when this tab opens; press Scan networks to retry.", 13, p.muted);
         n.addView(empty);
         list = Ui.column(tab.ctx);
         n.addView(list);
+    }
+
+    /** One scan at a time: a tap during the opening scan would only drop the link twice. */
+    void scan() {
+        if (scanning) return;
+        scanning = true;
+        scan.setText("Scanning\u2026");
+        tab.sendSlow("/act/wifi/scan", () -> {
+            scanning = false;
+            scan.setText("Scan networks");
+        }, "scan", "1");
     }
 
     void refresh() {
