@@ -1,0 +1,46 @@
+package us.ninosh.pidashremote
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+
+/** What the last scan found, the networks the Pi knows first; each unconnected one has the button that joins it. */
+@Composable
+internal fun NetworkList(networks: Networks, busy: Busy, scannedAt: Long, onJoin: (WifiModel.Network) -> Unit) {
+    val tint = LocalTint.current
+    GlassCard {
+        if (networks.saved.isEmpty() && networks.available.isEmpty()) {
+            Text("Nothing found yet \u2014 scanning when this tab opens; press Scan networks to retry.", style = Type.small, color = Ink.soft(tint))
+            return@GlassCard
+        }
+        ScanAge(scannedAt)
+        if (networks.saved.isNotEmpty()) Group("Saved", networks.saved, busy, onJoin)
+        if (networks.available.isNotEmpty()) Group("Available", networks.available, busy, onJoin)
+    }
+}
+
+@Composable
+private fun Group(name: String, list: List<WifiModel.Network>, busy: Busy, onJoin: (WifiModel.Network) -> Unit) {
+    Text(name.uppercase(), style = Type.label, color = Ink.soft(LocalTint.current), modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+    for (n in list) NetworkRow(n, busy.has("join" + n.ssid)) { onJoin(n) }
+}
+
+@Composable
+private fun NetworkRow(n: WifiModel.Network, joining: Boolean, onJoin: () -> Unit) {
+    val tint = LocalTint.current
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+        SignalBars(n.signal)
+        Column(Modifier.weight(1f)) {
+            Text(n.ssid, style = Type.body, color = Ink.text)
+            Text(n.detail() + if (n.active) " \u00b7 connected" else "", style = Type.small, color = if (n.active) tint else Ink.soft(tint))
+        }
+        if (!n.active) Chip(if (joining) "Connecting\u2026" else "Connect", joining, onJoin)
+    }
+}

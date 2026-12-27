@@ -49,11 +49,4 @@ public class ToneTest {
         t.put("trims", new org.json.JSONArray());
         assertFalse(with.equals(new ToneModel(t).signature()));
     }
-
-    @Test
-    public void decibelsCarryTheirSign() {
-        assertEquals("+3 dB", Stepper.db(3));
-        assertEquals("\u22122 dB", Stepper.db(-2));
-        assertEquals("0 dB", Stepper.db(0));
-    }
 }

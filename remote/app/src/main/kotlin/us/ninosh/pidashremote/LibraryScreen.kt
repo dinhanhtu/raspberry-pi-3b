@@ -1,0 +1,85 @@
+package us.ninosh.pidashremote
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+
+/** How long typing may pause before the search is asked; the old screen used the same. */
+private const val TYPING_MS = 400L
+
+/** The music library: search, or walk the folders, and add a folder or a song to the queue or play it now. */
+@Composable
+internal fun LibraryScreen(pi: Pi) {
+    var path by rememberSaveable { mutableStateOf("") }
+    var text by rememberSaveable { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
+    // The words stay while the pill slides away, so they are kept apart from whether it shows.
+    var note by remember { mutableStateOf("") }
+    var noteOn by remember { mutableStateOf(false) }
+    LaunchedEffect(text) { delay(TYPING_MS); query = text.trim() }
+    LaunchedEffect(note, noteOn) { if (noteOn) { delay(2000); noteOn = false } }
+
+    val searching = query.isNotEmpty()
+    // The asked path is the poll's key: a new folder or query starts from nothing, never from the rows of the last.
+    val asked = if (searching) "/native/search?q=" + Form.encode(query) else "/native/browse?path=" + Form.encode(path)
+    val view by pi.poll(asked, 30000, LibraryView::parse)
+    val list = rememberLazyListState()
+    LaunchedEffect(asked) { list.scrollToItem(0) }
+    BackHandler(enabled = text.isNotEmpty() || path.isNotEmpty()) {
+        if (text.isNotEmpty()) { text = ""; query = "" } else path = parentPath(path)
+    }
+
+    // Play replaces the queue and starts the item; Add appends it. A folder goes through the same route as a song.
+    fun put(item: LibraryItem, now: Boolean) {
+        val pairs = if (now) arrayOf("path", item.path, "replace", "1") else arrayOf("path", item.path)
+        pi.remote.write("/act/player/add", { if (pi.check(it)) { note = (if (now) "Playing " else "Added ") + item.title; noteOn = true } }, *pairs)
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), list, screenPadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { ScreenTitle("Library") }
+            item { SearchField(text, { text = it }, { text = it; query = it.trim() }, Modifier.padding(bottom = 6.dp)) }
+            item {
+                if (searching) SectionLabel(view?.let { "${it.items.size} found" } ?: "Searching")
+                else Breadcrumbs(path, { path = it })
+            }
+            val v = view
+            when {
+                v == null -> Unit
+                v.items.isEmpty() -> item {
+                    if (searching) GlyphEmptyState(Glyph.Search, "No songs match", "Try another word.")
+                    else GlyphEmptyState(Glyph.Library, "Nothing here", "This folder has no music.")
+                }
+                else -> items(v.items, key = { it.path }) { item ->
+                    LibraryRow(item, { path = item.path; text = ""; query = "" }, { put(item, false) }, { put(item, true) })
+                }
+            }
+        }
+        AnimatedVisibility(
+            noteOn, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp),
+            enter = fadeIn() + slideInVertically { -it }, exit = fadeOut() + slideOutVertically { -it },
+        ) { LibraryNote(note) }
+    }
+}

@@ -1,5 +1,5 @@
 <resources>
-    <!-- The dashboard background (light): neutral gray 35% over white. -->
-    <color name="bg">#FFE5E9E9</color>
+    <!-- Behind the aurora: the app is dark in both day and night. -->
+    <color name="bg">#FF0A0C0F</color>
     <color name="icon_bg">#FF111314</color>
 </resources>
