@@ -13,18 +13,22 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 
-/** Room under a screen's content for the dock, the mini player and the meter strip that float over it. */
-private val BOTTOM = 190.dp
+/** Height of the dock, mini player and meter strip floating over the screens, measured by the app so content can end above them. */
+val LocalStackHeight = compositionLocalOf { 190.dp }
+
+/** The top of the stack is only a fade, so the last card may end a little way into it. */
+private val FADE_ZONE = 24.dp
 
 /** Padding for a LazyColumn: below the status bar, above the floating dock. */
 @Composable
 fun screenPadding(): PaddingValues {
     val top = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }
-    return PaddingValues(start = 20.dp, end = 20.dp, top = top + 16.dp, bottom = BOTTOM)
+    return PaddingValues(start = 20.dp, end = 20.dp, top = top + 16.dp, bottom = LocalStackHeight.current - FADE_ZONE)
 }
 
 /** A scrolling screen with a big tinted title, for screens that are a short stack of cards. */

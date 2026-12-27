@@ -53,7 +53,7 @@ internal fun MeterStrip(pi: Pi, meter: MeterState, modifier: Modifier = Modifier
     val m = rememberTextMeasurer(cacheSize = 8)
     val soft = Ink.soft(tint)
     Row(
-        modifier.padding(bottom = 8.dp).fillMaxWidth().height(44.dp)
+        modifier.padding(bottom = 6.dp).fillMaxWidth().height(38.dp)
             .background(Color(0xFF12161A).copy(alpha = 0.86f), RoundedCornerShape(22.dp))
             .glass(tint, 22.dp)
             .semantics(mergeDescendants = true) { contentDescription = "Open the full-screen meter"; role = Role.Button }
@@ -62,7 +62,7 @@ internal fun MeterStrip(pi: Pi, meter: MeterState, modifier: Modifier = Modifier
     ) {
         GlyphIcon(Glyph.Bars, soft, size = 18.dp)
         Spacer(Modifier.width(12.dp))
-        Canvas(Modifier.weight(1f).fillMaxHeight().padding(vertical = 9.dp)) {
+        Canvas(Modifier.weight(1f).fillMaxHeight().padding(vertical = 7.dp)) {
             val ch = feed.read()
             val dp = density
             val gap = 3 * dp

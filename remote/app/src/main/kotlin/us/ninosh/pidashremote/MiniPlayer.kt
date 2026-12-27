@@ -37,20 +37,20 @@ internal fun MiniPlayer(pi: Pi, player: Player, onOpen: () -> Unit, modifier: Mo
     LaunchedEffect(Unit) { while (true) { now = SystemClock.uptimeMillis(); delay(500) } }
     val share = if (player.duration > 0) (player.elapsedAt(now) / player.duration).toFloat().coerceIn(0f, 1f) else 0f
     Row(
-        modifier.fillMaxWidth().height(60.dp).background(Color(0xFF12161A).copy(alpha = 0.86f), androidx.compose.foundation.shape.RoundedCornerShape(30.dp))
+        modifier.fillMaxWidth().height(54.dp).background(Color(0xFF12161A).copy(alpha = 0.86f), androidx.compose.foundation.shape.RoundedCornerShape(30.dp))
             .glass(glow, 30.dp)
             .drawBehind { drawLine(glow, Offset(28.dp.toPx(), size.height - 1.5.dp.toPx()), Offset(28.dp.toPx() + (size.width - 56.dp.toPx()) * share, size.height - 1.5.dp.toPx()), 2.dp.toPx()) }
             .pressable(onClick = onOpen).padding(start = 10.dp, end = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CoverArt(null, glow, 18.dp, Modifier.size(40.dp))
+        CoverArt(null, glow, 18.dp, Modifier.size(36.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(player.title, style = Type.small.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (player.artist.isNotEmpty()) Text(player.artist, style = Type.small, color = Ink.soft(tint), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Box(
-            Modifier.size(42.dp).background(glow, CircleShape).pressable { pi.send("/act/player/command", "command", if (player.playing()) "pause" else "play") },
+            Modifier.size(38.dp).background(glow, CircleShape).pressable { pi.send("/act/player/command", "command", if (player.playing()) "pause" else "play") },
             Alignment.Center,
         ) { GlyphIcon(if (player.playing()) Glyph.Pause else Glyph.Play, Color(0xFF0A0C0F), size = 22.dp) }
     }

@@ -28,7 +28,7 @@ private val TABS = listOf("Player" to Glyph.Play, "Queue" to Glyph.Queue, "Libra
 fun Dock(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val accent = LocalTint.current
     Row(
-        modifier.fillMaxWidth().height(64.dp)
+        modifier.fillMaxWidth().height(58.dp)
             .background(Color(0xFF12161A).copy(alpha = 0.86f), RoundedCornerShape(32.dp))
             .glass(accent, 32.dp)
             .padding(horizontal = 8.dp),
@@ -47,7 +47,7 @@ private fun DockItem(name: String, glyph: Glyph, on: Boolean, tint: Color, onCli
     Row(
         Modifier
             .animateContentSize(spring(Spring.DampingRatioLowBouncy, Spring.StiffnessMediumLow))
-            .height(46.dp)
+            .height(42.dp)
             .background(if (on) Brush.horizontalGradient(listOf(tint, tint.shiftHue(28f))) else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent)), RoundedCornerShape(23.dp))
             .pressable(onClick = onClick)
             .padding(horizontal = if (on) 16.dp else 12.dp),
