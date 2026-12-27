@@ -14,6 +14,7 @@ pub mod calib;
 pub mod library;
 pub mod fx;
 pub mod meter;
+pub mod power;
 pub mod shape;
 pub mod sinks;
 pub mod system;

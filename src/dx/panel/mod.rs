@@ -11,5 +11,6 @@ pub mod meter;
 pub mod missing;
 pub mod player;
 pub mod queue;
+pub mod restart;
 pub mod system;
 pub mod wifi;

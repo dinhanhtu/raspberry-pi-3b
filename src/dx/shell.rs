@@ -60,7 +60,7 @@ pub fn Shell() -> Element {
             name: "viewport",
             content: "width=device-width, initial-scale=1, viewport-fit=cover",
         }
-        document::Meta { name: "theme-color", content: "#0b0e13" }
+        document::Meta { name: "theme-color", content: "#111314" }
         document::Meta { name: "color-scheme", content: "dark light" }
         document::Meta { name: "mobile-web-app-capable", content: "yes" }
         document::Meta { name: "apple-mobile-web-app-capable", content: "yes" }

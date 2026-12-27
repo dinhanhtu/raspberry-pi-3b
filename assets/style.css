@@ -15,30 +15,74 @@
     font-display: swap;
 }
 
+/* The palette is "A Dictionary of Color Combinations" (Sanzo Wada, 1933): every colour below is one of its own, by the
+   book's name, and the number after it is a combination that holds it. Nothing under the dictionary names a hex value;
+   it reads these names through the roles (--bg, --accent, --bad, ...). The base is combination 340 (Peach Red, Sea Green,
+   Neutral Gray, Black), the cool tones come from 271 and 263, the amber from 338, the light scheme's ink from 242. */
+:root {
+    --wada-black: #111314;               /* 256 276 298 313 340 */
+    --wada-slate-color: #34454c;         /* 243 253 263 296 329 335 */
+    --wada-neutral-gray: #b6bfc1;        /* 273 303 340 */
+    --wada-sea-green: #00b49b;           /* 284 340 */
+    --wada-peach-red: #f15a30;           /* 298 303 340 */
+    --wada-green-blue: #099197;          /* 271 */
+    --wada-deep-slate-green: #112f2c;    /* 271 325 */
+    --wada-dusky-green: #004f46;         /* 278 284 332 338 */
+    --wada-cobalt-green: #96d1aa;        /* 271 */
+    --wada-calamine-blue: #78cdd0;       /* 255 */
+    --wada-nile-blue: #bce4e5;           /* 268 */
+    --wada-light-glaucous-blue: #a5c8d1; /* 341 */
+    --wada-salvia-blue: #97acc8;         /* 321 */
+    --wada-grayish-lavender: #b5b1d8;    /* 307 */
+    --wada-aconite-violet: #a36aa5;      /* 307 344 */
+    --wada-orange-yellow: #fcb315;       /* 338 */
+    --wada-pale-raw-umber: #71502f;      /* 296 */
+    --wada-carmine-red: #a62c37;         /* 338 */
+    --wada-diamine-green: #1a7444;       /* 251 313 */
+    --wada-white: #fff;
+}
+
 :root {
     color-scheme: dark light;
     --in-oklab: ;
-    --bg: light-dark(#eaf0f2, #090d12);
-    --surface: light-dark(rgba(255, 255, 255, 0.58), rgba(20, 27, 36, 0.56));
-    --surface-bar: light-dark(rgba(247, 250, 252, 0.72), rgba(13, 18, 25, 0.70));
-    --surface-2: light-dark(rgba(15, 23, 42, 0.065), rgba(255, 255, 255, 0.08));
-    --surface-hover: light-dark(rgba(15, 23, 42, 0.11), rgba(255, 255, 255, 0.13));
-    --input-bg: light-dark(rgba(255, 255, 255, 0.68), rgba(9, 13, 18, 0.55));
-    --border: light-dark(rgba(15, 23, 42, 0.12), rgba(255, 255, 255, 0.14));
-    --border-strong: light-dark(rgba(15, 23, 42, 0.22), rgba(255, 255, 255, 0.24));
-    --text: light-dark(#12171e, #edf1f5);
-    --muted: light-dark(#4b5563, #9da8b6);
-    --accent: #99ff82;
-    --accent-2: #5eead4;
-    --accent-fg: #0d1a0a;
-    --accent-text: light-dark(#186b0b, #99ff82);
+    /* The browser chrome and the Android app repeat --bg: DARK_CHROME and LIGHT_CHROME in theme.rs, theme-color in
+       shell.rs, background_color in manifest.rs and the app's colors.xml. */
+    --bg: light-dark(color-mix(in srgb, var(--wada-neutral-gray) 35%, var(--wada-white)), var(--wada-black));
+    --ink: light-dark(var(--wada-slate-color), var(--wada-neutral-gray));
+    --veil: light-dark(var(--wada-white), var(--wada-black));
+    --surface: light-dark(
+        color-mix(in srgb, var(--wada-white) 58%, transparent),
+        color-mix(in srgb, var(--wada-slate-color) 42%, transparent));
+    --surface-bar: light-dark(
+        color-mix(in srgb, var(--wada-white) 72%, transparent),
+        color-mix(in srgb, var(--wada-black) 74%, transparent));
+    --surface-2: color-mix(in srgb, var(--ink) 9%, transparent);
+    --surface-hover: color-mix(in srgb, var(--ink) 16%, transparent);
+    --input-bg: light-dark(
+        color-mix(in srgb, var(--wada-white) 68%, transparent),
+        color-mix(in srgb, var(--wada-black) 55%, transparent));
+    --border: color-mix(in srgb, var(--ink) 17%, transparent);
+    --border-strong: color-mix(in srgb, var(--ink) 30%, transparent);
+    --text: light-dark(var(--wada-black), color-mix(in srgb, var(--wada-neutral-gray) 38%, var(--wada-white)));
+    --muted: light-dark(var(--wada-slate-color), var(--wada-neutral-gray));
+    --accent: var(--wada-sea-green);
+    --accent-2: var(--wada-calamine-blue);
+    --accent-fg: var(--wada-black);
+    --accent-text: light-dark(var(--wada-dusky-green), var(--wada-cobalt-green));
     --accent-grad: linear-gradient(135deg var(--in-oklab), var(--accent), var(--accent-2));
-    --glow: 0 2px 14px color-mix(in oklab, var(--accent) 28%, transparent);
-    --good: light-dark(#1a7f4b, #4cc38a);
-    --warn: light-dark(#9a6700, #f5a524);
-    --bad: light-dark(#cf222e, #ff6b6b);
+    --glow: 0 2px 14px color-mix(in oklab, var(--accent) 30%, transparent);
+    --good: light-dark(var(--wada-diamine-green), var(--wada-sea-green));
+    --warn: light-dark(var(--wada-pale-raw-umber), var(--wada-orange-yellow));
+    --bad: light-dark(var(--wada-carmine-red), var(--wada-peach-red));
+    /* One colour block for each card, in turn, from the dictionary: the mark by its heading and the page's rhythm. */
+    --tint-1: var(--wada-sea-green);
+    --tint-2: var(--wada-orange-yellow);
+    --tint-3: var(--wada-aconite-violet);
+    --tint-4: var(--wada-peach-red);
+    --tint-5: var(--wada-salvia-blue);
+    --tint-6: var(--wada-green-blue);
     --radius: 20px;
-    --gap: 8px;
+    --gap: 10px;
     --nav-h: 60px;
     --safe-bottom: env(safe-area-inset-bottom, 0px);
     /* The Android app hands the status bar's height over as an inline value on the root, because an older WebView
@@ -46,16 +90,28 @@
     --safe-top: env(safe-area-inset-top, 0px);
     --glass-blur: blur(16px) saturate(1.35);
     --bar-blur: blur(20px) saturate(1.5);
-    --glass-highlight: inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.09));
-    --shadow: 0 10px 28px -8px rgba(0, 0, 0, 0.48), 0 2px 6px rgba(0, 0, 0, 0.28);
+    --glass-highlight: inset 0 1px 0 light-dark(
+        color-mix(in srgb, var(--wada-white) 72%, transparent),
+        color-mix(in srgb, var(--wada-white) 9%, transparent));
+    --shade: light-dark(
+        color-mix(in srgb, var(--wada-slate-color) 20%, transparent),
+        color-mix(in srgb, var(--wada-black) 60%, transparent));
+    --shadow: 0 10px 28px -8px var(--shade), 0 2px 6px var(--shade);
     --font-sans: "Mona Sans", -apple-system, system-ui, "Segoe UI", sans-serif;
     --backdrop:
-        radial-gradient(78% 58% at 10% 8% var(--in-oklab), rgba(110, 231, 135, 0.22), transparent 62%),
-        radial-gradient(66% 52% at 90% 14% var(--in-oklab), rgba(56, 189, 248, 0.20), transparent 58%),
-        radial-gradient(58% 48% at 64% 48% var(--in-oklab), rgba(45, 212, 191, 0.11), transparent 60%),
-        radial-gradient(80% 60% at 22% 92% var(--in-oklab), rgba(129, 140, 248, 0.22), transparent 64%),
-        radial-gradient(62% 52% at 86% 86% var(--in-oklab), rgba(52, 211, 153, 0.14), transparent 60%),
-        linear-gradient(155deg var(--in-oklab), #090e14 0%, #0f1722 46%, #0c121b 100%);
+        radial-gradient(78% 58% at 10% 8% var(--in-oklab),
+            light-dark(color-mix(in srgb, var(--wada-cobalt-green) 55%, transparent), color-mix(in srgb, var(--wada-sea-green) 20%, transparent)), transparent 62%),
+        radial-gradient(66% 52% at 90% 14% var(--in-oklab),
+            light-dark(color-mix(in srgb, var(--wada-nile-blue) 80%, transparent), color-mix(in srgb, var(--wada-green-blue) 22%, transparent)), transparent 58%),
+        radial-gradient(58% 48% at 64% 48% var(--in-oklab),
+            light-dark(color-mix(in srgb, var(--wada-calamine-blue) 30%, transparent), color-mix(in srgb, var(--wada-dusky-green) 30%, transparent)), transparent 60%),
+        radial-gradient(80% 60% at 22% 92% var(--in-oklab),
+            light-dark(color-mix(in srgb, var(--wada-grayish-lavender) 50%, transparent), color-mix(in srgb, var(--wada-aconite-violet) 14%, transparent)), transparent 64%),
+        radial-gradient(62% 52% at 86% 86% var(--in-oklab),
+            light-dark(color-mix(in srgb, var(--wada-light-glaucous-blue) 50%, transparent), color-mix(in srgb, var(--wada-peach-red) 9%, transparent)), transparent 60%),
+        linear-gradient(155deg var(--in-oklab), var(--bg) 0%,
+            light-dark(color-mix(in srgb, var(--wada-light-glaucous-blue) 22%, var(--wada-white)), var(--wada-deep-slate-green)) 52%,
+            var(--bg) 100%);
 }
 
 @supports (background: linear-gradient(in oklab, white, black)) {
@@ -63,37 +119,14 @@
 }
 
 :root[data-theme="dark"] { color-scheme: dark; }
-
-/* Light: the OS asks for it and em-pi has not forced dark, or em-pi forced it. */
-@media (prefers-color-scheme: light) {
-    :root:not([data-theme="dark"]) {
-        --shadow: 0 10px 28px -8px rgba(15, 23, 42, 0.10), 0 2px 6px rgba(15, 23, 42, 0.05);
-        --backdrop:
-            radial-gradient(76% 56% at 10% 8% var(--in-oklab), rgba(110, 231, 183, 0.34), transparent 60%),
-            radial-gradient(66% 54% at 90% 12% var(--in-oklab), rgba(125, 211, 252, 0.36), transparent 58%),
-            radial-gradient(58% 48% at 68% 46% var(--in-oklab), rgba(94, 234, 212, 0.20), transparent 60%),
-            radial-gradient(76% 56% at 20% 90% var(--in-oklab), rgba(165, 180, 252, 0.30), transparent 62%),
-            radial-gradient(60% 50% at 88% 88% var(--in-oklab), rgba(153, 255, 130, 0.22), transparent 58%),
-            linear-gradient(155deg var(--in-oklab), #ebf4f1 0%, #e7eef6 48%, #eeeef7 100%);
-    }
-}
-
-:root[data-theme="light"] {
-    color-scheme: light;
-    --shadow: 0 10px 28px -8px rgba(15, 23, 42, 0.10), 0 2px 6px rgba(15, 23, 42, 0.05);
-    --backdrop:
-        radial-gradient(76% 56% at 10% 8% var(--in-oklab), rgba(110, 231, 183, 0.34), transparent 60%),
-        radial-gradient(66% 54% at 90% 12% var(--in-oklab), rgba(125, 211, 252, 0.36), transparent 58%),
-        radial-gradient(58% 48% at 68% 46% var(--in-oklab), rgba(94, 234, 212, 0.20), transparent 60%),
-        radial-gradient(76% 56% at 20% 90% var(--in-oklab), rgba(165, 180, 252, 0.30), transparent 62%),
-        radial-gradient(60% 50% at 88% 88% var(--in-oklab), rgba(153, 255, 130, 0.22), transparent 58%),
-        linear-gradient(155deg var(--in-oklab), #ebf4f1 0%, #e7eef6 48%, #eeeef7 100%);
-}
+:root[data-theme="light"] { color-scheme: light; }
 
 @media (prefers-reduced-transparency: reduce) {
     :root {
-        --surface: light-dark(rgba(255, 255, 255, 0.94), rgba(20, 27, 36, 0.94));
-        --surface-bar: light-dark(rgba(247, 250, 252, 0.96), rgba(13, 18, 25, 0.96));
+        --surface: light-dark(
+            color-mix(in srgb, var(--wada-white) 94%, transparent),
+            color-mix(in srgb, var(--wada-slate-color) 94%, var(--wada-black)));
+        --surface-bar: color-mix(in srgb, var(--veil) 96%, transparent);
         --glass-blur: none;
         --bar-blur: none;
     }
@@ -147,7 +180,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .sidebar .brand small { color: var(--muted); font-weight: 500; font-size: 11px; }
 .sidebar a { display: flex; gap: 12px; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 999px; color: var(--muted); font-weight: 500; }
 .sidebar a:hover { text-decoration: none; background: var(--surface-2); color: var(--text); }
-.sidebar a[aria-current="page"] { background: var(--surface-2); color: var(--accent-text); font-weight: 600; }
+.sidebar a[aria-current="page"] { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent-text); font-weight: 600; }
 
 main {
     display: grid;
@@ -181,7 +214,8 @@ main:has(.meter-pin[data-edge="top"]) { padding-top: var(--gap); }
 .tabbar a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: var(--nav-h); font-size: 12px; color: var(--muted); transition: color 150ms ease; }
 .tabbar a:hover { text-decoration: none; }
 .tabbar a[aria-current="page"] { color: var(--accent-text); font-weight: 600; }
-.tabbar a[aria-current="page"] svg { filter: drop-shadow(0 0 8px color-mix(in oklab, var(--accent) 45%, transparent)); }
+.tabbar a .icon { padding: 3px 18px; border-radius: 999px; transition: background-color 150ms ease; }
+.tabbar a[aria-current="page"] .icon { background: color-mix(in srgb, var(--accent) 20%, transparent); }
 .icon { display: inline-grid; place-items: center; }
 .icon svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .sidebar .icon svg { width: 22px; height: 22px; }
@@ -202,6 +236,23 @@ main:has(.meter-pin[data-edge="top"]) { padding-top: var(--gap); }
     backdrop-filter: var(--glass-blur);
     box-shadow: var(--glass-highlight), var(--shadow);
     min-width: 0;
+}
+
+/* Each card takes the next colour block of the dictionary, so a page reads as a row of distinct panels. */
+main > .card:nth-child(6n + 1) { --tint: var(--tint-1); }
+main > .card:nth-child(6n + 2) { --tint: var(--tint-2); }
+main > .card:nth-child(6n + 3) { --tint: var(--tint-3); }
+main > .card:nth-child(6n + 4) { --tint: var(--tint-4); }
+main > .card:nth-child(6n + 5) { --tint: var(--tint-5); }
+main > .card:nth-child(6n) { --tint: var(--tint-6); }
+.card h2::before {
+    content: "";
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    margin-right: 8px;
+    border-radius: 3px;
+    background: var(--tint, var(--accent));
 }
 
 .card h2 {
@@ -511,8 +562,8 @@ tbody tr:last-child td { border-bottom: 0; }
     position: absolute;
     inset: 0;
     background: linear-gradient(90deg, var(--good) 0 var(--amber), var(--warn) var(--amber) var(--red), var(--bad) var(--red));
-    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 2px), transparent 0);
-    mask-image: linear-gradient(90deg, #000 calc(100% - 2px), transparent 0);
+    -webkit-mask-image: linear-gradient(90deg, black calc(100% - 2px), transparent 0);
+    mask-image: linear-gradient(90deg, black calc(100% - 2px), transparent 0);
     -webkit-mask-size: calc(100% / 24) 100%;
     mask-size: calc(100% / 24) 100%;
 }
@@ -525,8 +576,8 @@ tbody tr:last-child td { border-bottom: 0; }
 .tall .meter-track {
     background: linear-gradient(0deg, var(--good) 0 var(--amber), var(--warn) var(--amber) var(--red), var(--bad) var(--red));
     /* A cell is 4px at this height; a share of the rail would be thinner than its own gap. */
-    -webkit-mask-image: linear-gradient(0deg, #000 calc(100% - 1px), transparent 0);
-    mask-image: linear-gradient(0deg, #000 calc(100% - 1px), transparent 0);
+    -webkit-mask-image: linear-gradient(0deg, black calc(100% - 1px), transparent 0);
+    mask-image: linear-gradient(0deg, black calc(100% - 1px), transparent 0);
     -webkit-mask-size: 100% 4px;
     mask-size: 100% 4px;
 }

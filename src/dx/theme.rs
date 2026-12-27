@@ -10,8 +10,8 @@ use dioxus::prelude::*;
 
 const KEY: &str = "em-pi-theme";
 /// The browser chrome's colour for each scheme, the stylesheet's `--bg`.
-const DARK_CHROME: &str = "#090d12";
-const LIGHT_CHROME: &str = "#eaf0f2";
+const DARK_CHROME: &str = "#111314";
+const LIGHT_CHROME: &str = "#e5e9e9";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Theme {

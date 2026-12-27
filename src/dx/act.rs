@@ -28,6 +28,7 @@ pub mod measurement;
 pub mod player;
 pub mod reply;
 pub mod rules;
+pub mod system;
 pub mod wifi;
 
 /// Every action URL the dashboard answers, one route each so an unknown one is
@@ -64,6 +65,7 @@ pub fn routes() -> Router<FullstackState> {
         .route("/act/calibrate/apply", post(calibrate::apply))
         .route("/act/calibrate/cancel", post(calibrate::cancel))
         .route("/act/library/rescan", post(library::rescan))
+        .route("/act/system/reboot", post(system::reboot))
         .route("/act/wifi/scan", post(wifi::scan))
         .route("/act/wifi/connect", post(wifi::connect))
         .route("/act/wifi/disconnect", post(wifi::disconnect))

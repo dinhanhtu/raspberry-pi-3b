@@ -220,9 +220,13 @@ const JSON_ANSWERS: [&str; 7] = [
     "/act/calibrate/solo",
 ];
 
+/// The restart card, which the topcoat build never had: one form, answered by a
+/// route that reboots only on a confirmed post.
+const RESTART_FORM: &str = "/act/system/reboot";
+
 /// The routes whose rule refuses a body with nothing in it, so posting one is
 /// an answer and no action: every field they read is required.
-const REFUSES_EMPTY: [&str; 17] = [
+const REFUSES_EMPTY: [&str; 18] = [
     "/act/audio/boost",
     "/act/audio/card",
     "/act/audio/delay",
@@ -240,6 +244,7 @@ const REFUSES_EMPTY: [&str; 17] = [
     "/act/player/play",
     "/act/player/seek",
     "/act/player/volume",
+    RESTART_FORM,
 ];
 
 /// The text of every `h1` and `h2` on a rendered page, comments removed.
@@ -736,8 +741,8 @@ fn the_wifi_panels_post_the_forms_the_capture_recorded() {
 }
 
 /// `/system`: the capture's page has no form of its own beyond the audio card,
-/// and the vitals fragment it polled has none at all, so the port must not
-/// invent a restart or shutdown control the topcoat build never had.
+/// and the vitals fragment it polled has none at all, so the only form added
+/// to it is the restart card's, and the vitals themselves stay form-free.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_system_page_is_the_page_the_fixture_recorded() {
     let value = fixture("system");
@@ -761,7 +766,9 @@ async fn the_system_page_is_the_page_the_fixture_recorded() {
     );
     for action in posted(&answer.body) {
         assert!(
-            recorded.contains(&action) || TONE_FORMS.contains(&action.as_str()),
+            recorded.contains(&action)
+                || TONE_FORMS.contains(&action.as_str())
+                || action == RESTART_FORM,
             "/system posts to {action}, which the capture never did"
         );
     }
@@ -1086,6 +1093,7 @@ async fn every_route_the_fixture_recorded_is_a_post_that_answers_in_front_of_the
     for extra in JSON_ANSWERS.into_iter().chain(TONE_FORMS) {
         paths.insert(extra.to_string());
     }
+    paths.insert(RESTART_FORM.to_string());
     assert!(
         paths.len() >= 27,
         "the fixture listed {} action paths",
