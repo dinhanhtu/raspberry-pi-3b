@@ -102,6 +102,7 @@ internal fun MeterFull(pi: Pi, meter: MeterState) {
                     ) {
                         for (l in Look.values()) Chip(l.label, l == look, { pick(l, if (l.ordinal > look.ordinal) 1 else -1) }, tint = lookTint(l))
                     }
+                    MeterSync(pi, Modifier.padding(bottom = Space.m))
                 }
             }
         }

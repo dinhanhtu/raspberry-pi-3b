@@ -49,4 +49,13 @@ final class Prefs {
     void saveMeterLook(String key) {
         prefs.edit().putString("meter_look", key).apply();
     }
+
+    /** How long the meter holds a reading back so it lands with the sound; `fallback` until the person has set it. */
+    int meterLagMs(int fallback) {
+        return prefs.getInt("meter_lag_ms", fallback);
+    }
+
+    void saveMeterLagMs(int ms) {
+        prefs.edit().putInt("meter_lag_ms", ms).apply();
+    }
 }

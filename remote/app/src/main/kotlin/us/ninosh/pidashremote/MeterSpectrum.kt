@@ -35,6 +35,7 @@ internal fun bandAt(hz: Float, n: Int): Int {
 /** The bands as they move, with the frame counter a draw block reads, like [MeterFeed] for the level. */
 internal class SpectrumFeed {
     private val spectrum = Spectrum()
+    val lag = Lag<IntArray> { spectrum.answer(it) }
     private var frame by mutableIntStateOf(0)
     var moving = false
         private set
@@ -45,13 +46,14 @@ internal class SpectrumFeed {
     }
 
     fun answer(value: JSONObject?) {
-        spectrum.answer(if (value == null) IntArray(0) else Spectrum.amplitudes(value))
+        if (value == null) spectrum.answer(IntArray(0)) else lag.push(Spectrum.amplitudes(value))
         moving = true
         frame++
     }
 
     fun fall(dtMs: Int) {
-        moving = spectrum.fall(dtMs)
+        lag.advance(dtMs)
+        moving = spectrum.fall(dtMs) || lag.waiting
         frame++
     }
 }
@@ -65,6 +67,7 @@ internal fun SpectrumLook(pi: Pi, modifier: Modifier = Modifier) {
         if (!resumed) return@LaunchedEffect
         while (true) {
             val reply = pi.remote.ask("/native/spectrum")
+            feed.lag.lagMs = pi.meterLag
             feed.answer(if (reply.ok()) reply.value as? JSONObject else null)
             delay(if (reply.ok()) POLL_MS else RETRY_MS)
         }

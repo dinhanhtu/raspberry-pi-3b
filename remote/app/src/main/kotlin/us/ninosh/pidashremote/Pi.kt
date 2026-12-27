@@ -24,6 +24,8 @@ internal class Pi(val remote: Remote) {
     var problem by mutableStateOf<Reply?>(null)
         private set
     var meterOpen by mutableStateOf(false)
+    /** How long the meters hold a reading back so the bars land with the sound; the person sets it. */
+    var meterLag by mutableIntStateOf(Lag.DEFAULT_MS)
     /** 0..1, set by the meter while it runs. */
     var energy by mutableFloatStateOf(0f)
     /** Bumped when a write has had time to land, so every poll reads again at once. */

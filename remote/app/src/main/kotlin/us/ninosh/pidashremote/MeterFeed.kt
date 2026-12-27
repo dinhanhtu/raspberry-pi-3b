@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.platform.LocalContext
 import kotlin.coroutines.resume
 import kotlin.math.exp
 import kotlin.math.min
@@ -46,6 +47,7 @@ internal fun smoothEnergy(current: Float, target: Float, dtMs: Int): Float {
  */
 internal class MeterFeed {
     private val channel = arrayOf(Ballistics(), Ballistics())
+    val lag = Lag<IntArray> { l -> for (i in 0..1) channel[i].step(Ballistics.db(l[i]), Ballistics.db(l[2 + i]), 0) }
     private var frame by mutableIntStateOf(0)
     var seq = 0L
         private set
@@ -60,17 +62,19 @@ internal class MeterFeed {
         return channel
     }
 
-    /** A null value (a failed ask) only lets the bars sink. */
+    /** A null value (a failed ask) only lets the bars sink. The sequence moves on at once; the levels wait out the lag. */
     fun answer(value: JSONObject?) {
-        val l = levelsOf(value)
-        for (i in 0..1) channel[i].step(Ballistics.db(l[i]), Ballistics.db(l[2 + i]), 0)
-        if (value != null) seq = value.optLong("seq", seq)
+        if (value != null) {
+            seq = value.optLong("seq", seq)
+            lag.push(levelsOf(value))
+        }
         moving = true
         frame++
     }
 
     fun fall(dtMs: Int) {
-        moving = false
+        lag.advance(dtMs)
+        moving = lag.waiting
         for (b in channel) {
             b.step(Ballistics.FLOOR_DB, Ballistics.FLOOR_DB, dtMs)
             moving = moving || b.peak > Ballistics.FLOOR_DB
@@ -106,10 +110,13 @@ internal suspend fun Remote.ask(path: String): Reply = suspendCancellableCorouti
 internal fun rememberMeterFeed(pi: Pi, ask: Boolean): MeterFeed {
     val feed = remember { MeterFeed() }
     val resumed = rememberResumed()
+    val prefs = Prefs(LocalContext.current)
+    LaunchedEffect(pi) { pi.meterLag = prefs.meterLagMs(Lag.DEFAULT_MS) }
     LaunchedEffect(resumed, ask) {
         if (!resumed || !ask) return@LaunchedEffect
         while (true) {
             val reply = pi.remote.ask("/native/meter?since=${feed.seq}")
+            feed.lag.lagMs = pi.meterLag
             feed.answer(if (reply.ok()) reply.value as? JSONObject else null)
             delay(if (reply.ok()) POLL_MS else RETRY_MS)
         }
