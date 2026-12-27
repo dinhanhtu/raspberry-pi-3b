@@ -34,4 +34,17 @@ public class PaletteTest {
         assertEquals(0xFF111314, Palette.of(false).text);
         assertNotEquals(Palette.of(true).text, Palette.of(true).bg);
     }
+
+    @Test
+    public void theBackdropGlowsGreenThenVioletAroundThePlainBackground() {
+        for (boolean night : new boolean[] {true, false}) {
+            Palette p = Palette.of(night);
+            int[] glow = p.backdrop();
+            assertEquals(3, glow.length);
+            assertEquals(p.bg, glow[1]);
+            assertNotEquals(glow[0], glow[2]);
+            assertEquals(0xFF000000, glow[0] & 0xFF000000);
+            assertEquals(0xFF000000, glow[2] & 0xFF000000);
+        }
+    }
 }

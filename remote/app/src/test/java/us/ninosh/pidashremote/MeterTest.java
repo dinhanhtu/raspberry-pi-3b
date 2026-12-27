@@ -52,7 +52,24 @@ public class MeterTest {
 
     @Test
     public void thePisAnswerGivesLevelsPerChannelAndSilenceWhenItIsEmpty() throws Exception {
-        assertArrayEquals(new int[] {50, 9000, 100, 20000}, MeterStrip.levels(Fixtures.value("meter.json")));
-        assertArrayEquals(new int[4], MeterStrip.levels(new org.json.JSONObject()));
+        assertArrayEquals(new int[] {50, 9000, 100, 20000}, MeterView.levels(Fixtures.value("meter.json")));
+        assertArrayEquals(new int[4], MeterView.levels(new org.json.JSONObject()));
+    }
+
+    @Test
+    public void theLooksCycleAndAnUnknownKeyIsTheFirst() {
+        assertEquals(Look.NEEDLE, Look.BARS.next());
+        assertEquals(Look.BARS, Look.TALL.next());
+        assertEquals(Look.TALL, Look.of("tall"));
+        assertEquals(Look.BARS, Look.of(null));
+        assertEquals(Look.BARS, Look.of("spiral"));
+    }
+
+    @Test
+    public void silenceHasNoNumberAndALevelIsWholeDb() {
+        Ballistics b = new Ballistics();
+        assertEquals("\u2013", MeterDraw.readout(b));
+        b.step(-23.4f, -23.4f, 0);
+        assertEquals("-23", MeterDraw.readout(b));
     }
 }

@@ -40,14 +40,14 @@ public final class MainActivity extends Activity implements Host {
             return insets;
         });
         setContentView(root);
-        root.setBackgroundColor(Ui.pal(this).bg);
+        root.setBackground(Ui.backdrop(this));
         connect();
     }
 
     @Override
     public void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config);
-        root.setBackgroundColor(Ui.pal(this).bg);
+        root.setBackground(Ui.backdrop(this));
         if (redraw != null) redraw.run();
     }
 
@@ -135,7 +135,7 @@ public final class MainActivity extends Activity implements Host {
             pages.addView(t.view());
         }
         column.addView(pages, new LinearLayout.LayoutParams(-1, 0, 1));
-        column.addView(new MeterStrip(this, remote));
+        column.addView(new MeterView(this, remote, false));
         bar = new TabBar(this, TITLES, this::select);
         column.addView(bar);
         content.addView(column);

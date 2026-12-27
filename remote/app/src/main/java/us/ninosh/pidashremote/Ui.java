@@ -40,6 +40,10 @@ final class Ui {
         return d;
     }
 
+    static GradientDrawable backdrop(Context c) {
+        return new GradientDrawable(GradientDrawable.Orientation.TL_BR, pal(c).backdrop());
+    }
+
     static TextView text(Context c, CharSequence s, float sp, int color) {
         TextView t = new TextView(c);
         t.setText(s);
@@ -59,11 +63,14 @@ final class Ui {
     static LinearLayout card(Context c, int tab) {
         Palette p = pal(c);
         LinearLayout l = column(c);
-        GradientDrawable d = round(p.wash(tab), 16, c);
+        // A livelier top fades into the wash, so the card reads as a lit surface and not a flat block.
+        GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] {Palette.mix(p.wash(tab), p.tint(tab), 0.12f), p.wash(tab)});
+        d.setCornerRadius(dp(c, 22));
         d.setStroke(dp(c, 1), p.edge(tab));
         l.setBackground(d);
         int pad = dp(c, 14);
-        l.setPadding(pad, dp(c, 10), pad, dp(c, 10));
+        l.setPadding(pad, dp(c, 14), pad, dp(c, 14));
         return l;
     }
 

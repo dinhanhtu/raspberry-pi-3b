@@ -3,7 +3,7 @@ package us.ninosh.pidashremote;
 import android.content.Context;
 import android.content.SharedPreferences;
 
-/** The last Wi-Fi address that answered, and the public name's password, in private storage. */
+/** The last Wi-Fi address that answered, the public name's password and the meter's look, in private storage. */
 final class Prefs {
     private static final String FILE = "pidash_remote";
 
@@ -40,5 +40,13 @@ final class Prefs {
     /** The Pi refused the login: forget it so the next start asks again. */
     void clearLogin() {
         prefs.edit().remove("user").remove("password").apply();
+    }
+
+    String meterLook() {
+        return prefs.getString("meter_look", null);
+    }
+
+    void saveMeterLook(String key) {
+        prefs.edit().putString("meter_look", key).apply();
     }
 }

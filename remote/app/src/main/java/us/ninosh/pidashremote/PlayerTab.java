@@ -21,7 +21,8 @@ final class PlayerTab extends Tab {
     private final TextView album;
     private final SliderRow seek;
     private final SliderRow volume;
-    private final TextView play;
+    private final ImageView play;
+    private final Icon playIcon;
     private final Toggle shuffle;
     private final Toggle repeat;
     private final Handler clock = new Handler(Looper.getMainLooper());
@@ -46,6 +47,7 @@ final class PlayerTab extends Tab {
         lp.gravity = Gravity.CENTER_HORIZONTAL;
         lp.topMargin = Ui.dp(ctx, 6);
         card.addView(cover, lp);
+        showCover(null);
         title = Ui.text(ctx, "", 20, p.text);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         title.setGravity(Gravity.CENTER);
@@ -60,12 +62,14 @@ final class PlayerTab extends Tab {
                 (v, self) -> send("/act/player/seek", self, "seconds", String.valueOf(v)));
         card.addView(seek.view, Ui.stack(ctx, 10));
         LinearLayout transport = Ui.row(ctx);
-        transport.addView(button("Prev", "previous"), Ui.weight(0));
-        play = button("Play", "");
-        transport.addView(play, Ui.weight(0));
-        transport.addView(button("Next", "next"), Ui.weight(0));
-        transport.addView(button("Stop", "stop"), Ui.weight(0));
-        card.addView(transport, Ui.stack(ctx, 6));
+        transport.setGravity(Gravity.CENTER);
+        transport.addView(button(Icon.Kind.PREV, 52, false, "previous"));
+        play = button(Icon.Kind.PLAY, 72, true, "");
+        playIcon = (Icon) play.getDrawable();
+        transport.addView(play);
+        transport.addView(button(Icon.Kind.NEXT, 52, false, "next"));
+        transport.addView(button(Icon.Kind.STOP, 52, false, "stop"));
+        card.addView(transport, Ui.stack(ctx, 10));
         volume = new SliderRow(ctx, "Volume", tint, 100, 1, v -> v + "%", true,
                 (v, self) -> send("/act/player/volume", self, "level", String.valueOf(v)));
         card.addView(volume.view, Ui.stack(ctx, 8));
@@ -73,18 +77,26 @@ final class PlayerTab extends Tab {
         repeat = new Toggle(ctx, "Repeat", tint, (on, self) -> mode("repeat", on, self));
         LinearLayout modes = Ui.row(ctx);
         modes.addView(shuffle.view, Ui.weight(0));
-        modes.addView(repeat.view, Ui.weight(0));
+        LinearLayout.LayoutParams second = Ui.weight(0);
+        second.leftMargin = Ui.dp(ctx, 8);
+        modes.addView(repeat.view, second);
         card.addView(modes, Ui.stack(ctx, 6));
     }
 
-    private TextView button(String label, String command) {
-        TextView t = Ui.chip(ctx, label, false, tint);
-        LinearLayout.LayoutParams lp = Ui.weight(0);
-        lp.setMargins(Ui.dp(ctx, 3), 0, Ui.dp(ctx, 3), 0);
-        t.setLayoutParams(lp);
-        t.setOnClickListener(v -> send("/act/player/command", null, "command",
+    /** A round transport button: a glyph on a disc, the main one larger and in the tint. */
+    private ImageView button(Icon.Kind kind, int sizeDp, boolean main, String command) {
+        Palette p = Ui.pal(ctx);
+        ImageView b = new ImageView(ctx);
+        int pad = Ui.dp(ctx, sizeDp / 4f);
+        b.setPadding(pad, pad, pad, pad);
+        b.setImageDrawable(new Icon(kind, main ? 0xFF111314 : p.heading(tint)));
+        b.setBackground(Ui.round(main ? p.tint(tint) : p.off(tint), sizeDp / 2f, ctx));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(ctx, sizeDp), Ui.dp(ctx, sizeDp));
+        lp.setMargins(Ui.dp(ctx, 6), 0, Ui.dp(ctx, 6), 0);
+        b.setLayoutParams(lp);
+        b.setOnClickListener(v -> send("/act/player/command", null, "command",
                 command.isEmpty() ? (last != null && last.playing() ? "pause" : "play") : command));
-        return t;
+        return b;
     }
 
     private void mode(String name, boolean on, Held control) {
@@ -131,19 +143,26 @@ final class PlayerTab extends Tab {
         volume.set(p.volume);
         shuffle.set(p.random);
         repeat.set(p.repeat);
-        play.setText(p.playing() ? "Pause" : "Play");
-        Ui.mark(play, p.playing(), tint);
+        playIcon.setKind(p.playing() ? Icon.Kind.PAUSE : Icon.Kind.PLAY);
         if (!p.file.equals(coverOf)) {
             coverOf = p.file;
             fetchCover(p.file);
         }
     }
 
+    /** A note stands in where there is no cover; a real one fills the block. */
+    private void showCover(Bitmap b) {
+        int pad = b == null ? Ui.dp(ctx, 70) : 0;
+        cover.setPadding(pad, pad, pad, pad);
+        if (b != null) cover.setImageBitmap(b);
+        else cover.setImageDrawable(new Icon(Icon.Kind.NOTE, Ui.pal(ctx).heading(tint)));
+    }
+
     private void fetchCover(String file) {
         host.remote().image("/art", reply -> {
             if (!file.equals(coverOf)) return; // the track moved on while this was loading
             Bitmap b = reply.ok() ? Cover.decode((byte[]) reply.value, cover.getWidth() > 0 ? cover.getWidth() : 600) : null;
-            cover.setImageBitmap(b);
+            showCover(b);
         });
     }
 }

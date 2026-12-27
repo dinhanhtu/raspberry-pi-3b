@@ -29,6 +29,11 @@ final class Palette {
         return TINTS[tab];
     }
 
+    /** The page's backdrop, corner to corner: a breath of sea green, the plain background, a breath of violet, as the web page's soft glows. */
+    int[] backdrop() {
+        return new int[] {mix(bg, TINTS[PLAYER], 0.12f), bg, mix(bg, TINTS[LIBRARY], 0.14f)};
+    }
+
     /** A card: the tint washed ~16% into the surface. */
     int wash(int tab) {
         return mix(surface, TINTS[tab], 0.16f);

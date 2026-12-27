@@ -6,6 +6,7 @@
     <!-- The Pi is plain http on the LAN and on its tailnet IP; the config keeps https-only names (and their password) off cleartext. -->
     <application
         android:allowBackup="false"
+        android:enableOnBackInvokedCallback="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false"
         android:icon="@mipmap/ic_launcher"
