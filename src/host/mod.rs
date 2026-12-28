@@ -16,6 +16,7 @@ pub mod fft;
 pub mod fx;
 pub mod library;
 pub mod meter;
+pub mod pace;
 pub mod power;
 pub mod shape;
 pub mod sinks;

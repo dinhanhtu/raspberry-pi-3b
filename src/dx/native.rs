@@ -55,6 +55,7 @@ async fn meter(Query(ask): Query<Since>) -> Response {
 
 /// The wired output's spectrum right now: bands, lowest first, in sample units like the meter.
 async fn spectrum() -> Response {
+    crate::host::meter::flush();
     answer(async { Ok::<_, ServerFnError>(Read::ok(crate::host::spectrum::read())) }).await
 }
 

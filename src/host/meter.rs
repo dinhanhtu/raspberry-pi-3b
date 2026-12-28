@@ -1,11 +1,9 @@
 // What the wired output is playing, as two levels.
 //
-// The delay stage already holds every frame that reaches the card, so the
-// meter reads there, after the delay and the level: the needle moves when the
-// speakers do, not when MPD decoded the sample. With the wired speaker switched
-// off the stage meters MPD's stream as it arrives, so a Bluetooth speaker played
-// alone still moves it. Audio that never passes the stage and the wired path
-// (Bluetooth outputs of an AirPlay session) is not metered.
+// The meter reads at the delay stage, after the delay and the level, so the
+// needle moves when the speakers do. With the wired speaker switched off the
+// stage meters MPD's stream as it arrives, so a Bluetooth speaker played alone
+// still moves it. Bluetooth outputs of an AirPlay session are not metered.
 //
 // A phone asks a few times a second, and a chunk is a few dozen milliseconds,
 // so an answer covers every chunk since the one the phone saw last: a peak
@@ -14,6 +12,7 @@
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
+use crate::host::pace;
 use crate::host::shape::FRAME;
 
 /// Chunks kept. A phone that was away longer than this misses the oldest.
@@ -26,8 +25,7 @@ struct Chunk {
     mean_square: [f64; 2],
 }
 
-/// What the phone is told: the newest chunk it has now seen, and the loudest
-/// peak and the energy-averaged RMS over the chunks it had not seen.
+/// What the phone is told: the newest chunk seen, and the loudest peak and the mean RMS since the last.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Reading {
     pub seq: u64,
@@ -35,8 +33,7 @@ pub struct Reading {
     pub rms: [u16; 2],
 }
 
-/// The counter and the recent chunks. The process has one, behind [`record`]
-/// and [`since`]; a test makes its own so the shared counter cannot move under it.
+/// The counter and recent chunks; the process has one, and a test makes its own.
 struct Meter {
     seq: u64,
     chunks: VecDeque<(u64, Chunk)>,
@@ -113,12 +110,24 @@ impl Meter {
 
 /// Note the S16_LE stereo frames the card is about to get (the spectrum listens at the same spot).
 pub fn record(bytes: &[u8]) {
-    super::spectrum::record(bytes);
-    METER.lock().expect("meter lock").record(bytes);
+    admit(Some(bytes));
+}
+
+/// A reader calls this before it looks, so chunks whose time has come are in.
+pub fn flush() {
+    admit(None);
+}
+
+fn admit(new: Option<&[u8]>) {
+    for bytes in pace::release(new) {
+        super::spectrum::record(&bytes);
+        METER.lock().expect("meter lock").record(&bytes);
+    }
 }
 
 /// Everything after `since`.
 pub fn since(since: u64) -> Reading {
+    flush();
     METER.lock().expect("meter lock").since(since)
 }
 
@@ -143,14 +152,10 @@ mod tests {
     }
 
     #[test]
-    fn the_most_negative_sample_does_not_overflow() {
+    fn the_edges_of_a_chunk_are_safe() {
         let chunk = measure(&frames(i16::MIN, 0, 1)).expect("frames");
         assert_eq!(chunk.peak[0], 32768);
-    }
-
-    #[test]
-    fn a_run_shorter_than_a_frame_is_nothing() {
-        assert_eq!(measure(&[1, 2, 3]), None);
+        assert_eq!(measure(&[1, 2, 3]), None, "less than a frame is nothing");
     }
 
     #[test]
