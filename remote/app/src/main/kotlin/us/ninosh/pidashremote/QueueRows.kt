@@ -9,7 +9,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,17 +17,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,27 +52,25 @@ internal fun EqBars(color: Color, modifier: Modifier = Modifier) {
 @Composable
 internal fun QueueRow(row: QueueRowData, current: Boolean, onPlay: () -> Unit, onRemove: () -> Unit, modifier: Modifier = Modifier) {
     val tint = LocalTint.current
-    val color = row.color
-    val shape = RoundedCornerShape(20.dp)
+    val color = LocalWada.current.pick(row.key)
     Row(
         modifier.fillMaxWidth().heightIn(min = 64.dp)
-            .then(if (current) Modifier.glass(color, 20.dp) else Modifier.clip(shape).background(tint.copy(alpha = 0.07f)))
-            .clickable(onClick = onPlay).padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+            .glass(if (current) color else tint, Radii.m, raised = current)
+            .semantics { if (current) stateDescription = "Playing now" }
+            .pressable(dip = 0.97f, onClick = onPlay).padding(start = Space.m, end = Space.xs, top = Space.s, bottom = Space.s),
+        horizontalArrangement = Arrangement.spacedBy(Space.m), verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(44.dp).background(color.copy(alpha = if (current) 0.26f else 0.14f), RoundedCornerShape(14.dp)), Alignment.Center) {
-            if (current) EqBars(color) else Text((row.pos + 1).toString(), style = Type.number, color = color.mixed(Color.White, 0.45f))
+        Box(Modifier.size(44.dp).background(color.copy(alpha = if (current) 0.30f else 0.18f), RoundedCornerShape(14.dp)), Alignment.Center) {
+            if (current) EqBars(color) else Text((row.pos + 1).toString(), style = Type.number, color = Ink.soft(color))
         }
         Column(Modifier.weight(1f)) {
             Text(
                 row.title, style = Type.body, color = Ink.text, fontWeight = if (current) FontWeight.Bold else FontWeight.Medium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            if (row.sub.isNotEmpty()) Text(row.sub, style = Type.small, color = if (current) color.mixed(Color.White, 0.5f) else Ink.soft(tint), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (row.sub.isNotEmpty()) Text(row.sub, style = Type.small, color = Ink.soft(if (current) color else tint), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Box(Modifier.size(40.dp).background(tint.copy(alpha = 0.12f), CircleShape).pressable(onClick = onRemove), Alignment.Center) {
-            GlyphIcon(Glyph.Close, Ink.soft(tint), size = 18.dp)
-        }
+        RoundButton(Glyph.Close, "Remove ${row.title} from the queue", onRemove, circle = 36.dp)
     }
 }
 
@@ -82,14 +79,12 @@ internal fun QueueRow(row: QueueRowData, current: Boolean, onPlay: () -> Unit, o
 internal fun SavedRow(name: String, onRestore: () -> Unit, onForget: () -> Unit, modifier: Modifier = Modifier) {
     val tint = LocalTint.current
     Row(
-        modifier.fillMaxWidth().glass(tint, 22.dp).padding(start = 18.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+        modifier.fillMaxWidth().glass(tint, Radii.m).padding(start = Space.l, end = Space.xs, top = Space.xs, bottom = Space.xs),
+        horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically,
     ) {
-        GlyphIcon(Glyph.Queue, tint.mixed(Color.White, 0.3f), size = 22.dp)
+        GlyphIcon(Glyph.Queue, Ink.soft(tint), size = 22.dp)
         Text(name, Modifier.weight(1f), style = Type.body, color = Ink.text, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Chip("Restore", true, onRestore)
-        Box(Modifier.size(38.dp).background(tint.copy(alpha = 0.12f), CircleShape).pressable(onClick = onForget), Alignment.Center) {
-            GlyphIcon(Glyph.Trash, Ink.soft(tint), size = 18.dp)
-        }
+        RoundButton(Glyph.Trash, "Forget the saved queue $name", onForget, circle = 36.dp)
     }
 }

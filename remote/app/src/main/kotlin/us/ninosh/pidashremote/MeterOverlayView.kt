@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,8 +34,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 
@@ -46,8 +43,10 @@ internal fun Look.shifted(by: Int): Look {
     return all[((ordinal + by) % all.size + all.size) % all.size]
 }
 
-/** Each look has its own accent, which tints the backdrop, the labels and its chip. */
-internal fun lookTint(look: Look): Color = Tint.of(look.ordinal)
+/** Each look has the combination of one of the tabs, which paints the backdrop, the labels, its chip and the zones of its bars. */
+internal fun lookWada(look: Look): Wada = Combos.of(look.ordinal)
+
+internal fun lookTint(look: Look): Color = lookWada(look).accent
 
 /**
  * The meter on the whole screen over everything, over the whole app; it draws from the strip's feed
@@ -71,9 +70,9 @@ internal fun MeterFull(pi: Pi, meter: MeterState) {
             view.keepScreenOn = true
             onDispose { view.keepScreenOn = false }
         }
-        CompositionLocalProvider(LocalTint provides lookTint(look)) {
-            Box(Modifier.fillMaxSize().background(Ink.base).pointerInput(Unit) { detectTapGestures { } }) {
-                Aurora(lookTint(look), { pi.energy })
+        CompositionLocalProvider(LocalWada provides lookWada(look), LocalTint provides lookTint(look)) {
+            Box(Modifier.fillMaxSize().background(lookWada(look).base).pointerInput(Unit) { detectTapGestures { } }) {
+                Aurora(lookWada(look), { pi.energy })
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)))
                 Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars)) {
                     TopBar(look, close)
@@ -87,7 +86,7 @@ internal fun MeterFull(pi: Pi, meter: MeterState) {
                         },
                         label = "look",
                     ) { l ->
-                        CompositionLocalProvider(LocalTint provides lookTint(l)) {
+                        CompositionLocalProvider(LocalWada provides lookWada(l), LocalTint provides lookTint(l)) {
                             when (l) {
                                 Look.BARS -> BarsLook(feed)
                                 Look.NEEDLE -> NeedleLook(feed)
@@ -97,8 +96,8 @@ internal fun MeterFull(pi: Pi, meter: MeterState) {
                         }
                     }
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp),
-                        Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                        Modifier.fillMaxWidth().padding(horizontal = Space.m, vertical = Space.m),
+                        Arrangement.spacedBy(Space.xs, Alignment.CenterHorizontally),
                     ) {
                         for (l in Look.values()) Chip(l.label, l == look, { pick(l, if (l.ordinal > look.ordinal) 1 else -1) }, tint = lookTint(l))
                     }
@@ -112,12 +111,9 @@ internal fun MeterFull(pi: Pi, meter: MeterState) {
 @Composable
 private fun TopBar(look: Look, close: () -> Unit) {
     val tint = LocalTint.current
-    Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 14.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = Space.xl, end = Space.m, top = Space.s), verticalAlignment = Alignment.CenterVertically) {
         Text(look.label.uppercase(), Modifier.weight(1f), style = Type.label, color = Ink.soft(tint))
-        Box(
-            Modifier.size(44.dp).glass(tint, 22.dp).semantics { contentDescription = "Close the meter" }.pressable(onClick = close),
-            Alignment.Center,
-        ) { GlyphIcon(Glyph.Close, Ink.text, size = 20.dp) }
+        RoundButton(Glyph.Close, "Close the meter", close, tint = tint)
     }
 }
 

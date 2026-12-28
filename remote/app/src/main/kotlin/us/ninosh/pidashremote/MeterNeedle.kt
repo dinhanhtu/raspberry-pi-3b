@@ -31,6 +31,7 @@ internal fun dialAngle(fraction: Float): Float = ARC_START + ARC_SWEEP * fractio
 internal fun NeedleLook(feed: MeterFeed, modifier: Modifier = Modifier) {
     val m = rememberTextMeasurer(cacheSize = 32)
     val soft = Ink.soft(LocalTint.current)
+    val zones = LocalWada.current.zones
     Canvas(modifier.fillMaxSize()) {
         val ch = feed.read()
         val wide = size.width > size.height
@@ -38,19 +39,18 @@ internal fun NeedleLook(feed: MeterFeed, modifier: Modifier = Modifier) {
         val chh = if (wide) size.height else size.height / 2
         for (i in 0..1) {
             val origin = if (wide) Offset(i * cw, 0f) else Offset(0f, i * chh)
-            dial(m, origin, Size(cw, chh), if (i == 0) "L" else "R", ch[i], soft)
+            dial(m, origin, Size(cw, chh), if (i == 0) "L" else "R", ch[i], soft, zones)
         }
     }
 }
 
-private fun DrawScope.dial(m: TextMeasurer, at: Offset, box: Size, name: String, b: Ballistics, soft: Color) {
+private fun DrawScope.dial(m: TextMeasurer, at: Offset, box: Size, name: String, b: Ballistics, soft: Color, zones: List<Color>) {
     val r = min(box.width * 0.6f, box.height * 0.42f)
     val cx = at.x + box.width / 2
     val cy = at.y + box.height * 0.24f + r
     val band = r * 0.1f
     val level = Ballistics.fraction(b.level)
     val cuts = floatArrayOf(0f, Ballistics.fraction(Ballistics.AMBER_DB), Ballistics.fraction(Ballistics.RED_DB), 1f)
-    val zones = listOf(Tint.player, Tint.queue, Tint.speakers)
     val arcAt = Offset(cx - r, cy - r)
     val arcSize = Size(2 * r, 2 * r)
     for (z in 0..2) {

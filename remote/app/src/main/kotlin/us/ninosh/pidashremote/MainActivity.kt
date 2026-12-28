@@ -37,7 +37,7 @@ class MainActivity : ComponentActivity() {
                     when (val s = screen) {
                         is Screen.Running -> App(s.pi, ::retry)
                         else -> {
-                            Aurora(Tint.player, { 0f })
+                            Aurora(Combos.player, { 0f })
                             when (s) {
                                 is Screen.Message -> Gate(s.text, s.button, ::connect)
                                 is Screen.Login -> Login(s.notice) { user, password -> prefs.saveLogin(user, password); run(s.origin) }

@@ -8,16 +8,16 @@ import org.junit.Test
 class QueueViewTest {
     private fun fixture() = QueueView.parse(Fixtures.value("queue.json"))
 
-    @Test fun rowsKeepTheirFileSoTheColourMatchesThePlayer() {
+    @Test fun rowsKeepTheirFileSoTheColourIsPickedLikeThePlayers() {
         val q = fixture()
         assertEquals(listOf("Rock/Neon Sky.mp3", "Rock/Static.mp3", "Rock/Gravel Road.mp3"), q.rows.map { it.file })
-        assertEquals(trackColor("Rock/Neon Sky.mp3"), q.rows[0].color)
+        assertEquals("Rock/Neon Sky.mp3", q.rows[0].key)
         assertEquals("The Lamps \u00b7 4:00", q.rows[0].sub)
         assertEquals(0, q.current)
     }
 
     @Test fun aSongWithoutAFileIsColouredByItsTitle() {
-        assertEquals(trackColor("Neon Sky"), QueueRowData(0, "", "Neon Sky", "", 0).color)
+        assertEquals("Neon Sky", QueueRowData(0, "", "Neon Sky", "", 0).key)
     }
 
     @Test fun wholeQueueHeaderCountsAndAddsUp() {

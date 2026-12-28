@@ -36,11 +36,12 @@ internal fun QueueScreen(pi: Pi) {
     val gone = remember(queue?.length) { mutableStateListOf<Int>() }
     val shown = queue?.rows.orEmpty().filter { it.pos !in gone }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding(), verticalArrangement = Arrangement.spacedBy(Space.s)) {
         item { ScreenTitle("Queue") }
+        if (queue == null) item { Skeleton("Reading the queue\u2026", bars = 4) }
         queue?.let { q ->
             if (q.length == 0) item { GlyphEmptyState(Glyph.Queue, "The queue is empty", "Add songs from the Library.") }
-            else item { QueueHeader(q.header(), { ask = QueueAsk.Clear }, { ask = QueueAsk.Save }, Modifier.padding(bottom = 6.dp)) }
+            else item { QueueHeader(q.header(), { ask = QueueAsk.Clear }, { ask = QueueAsk.Save }, Modifier.padding(bottom = Space.xs)) }
             items(shown, key = { it.pos }) { row ->
                 QueueRow(
                     row, row.pos == q.current,
@@ -49,9 +50,9 @@ internal fun QueueScreen(pi: Pi) {
                 )
             }
         }
-        item { SectionLabel("Saved queues", Modifier.padding(top = 14.dp)) }
+        item { SectionLabel("Saved queues", Modifier.padding(top = Space.l)) }
         val names = saved.orEmpty()
-        if (saved != null && names.isEmpty()) item { Text("None saved yet.", style = Type.body, color = Ink.soft(LocalTint.current), modifier = Modifier.padding(start = 4.dp)) }
+        if (saved != null && names.isEmpty()) item { Text("None saved yet.", style = Type.body, color = Ink.soft(LocalTint.current), modifier = Modifier.padding(start = Space.xs)) }
         items(names, key = { "saved:$it" }) { name ->
             SavedRow(name, { pi.send("/act/queue/restore", "name", name) }, { ask = QueueAsk.Forget(name) })
         }
@@ -72,7 +73,7 @@ private fun QueueHeader(header: Pair<String, String>, onClear: () -> Unit, onSav
     GlassCard(modifier) {
         Text(header.first, style = Type.hero, color = Ink.text)
         Text(header.second, style = Type.body, color = Ink.soft(tint), modifier = Modifier.padding(top = 2.dp))
-        Row(Modifier.fillMaxWidth().padding(top = 16.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(top = Space.m), Arrangement.spacedBy(Space.s), Alignment.CenterVertically) {
             Chip("Save as\u2026", true, onSave)
             Chip("Clear", false, onClear)
         }

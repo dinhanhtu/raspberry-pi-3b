@@ -17,10 +17,10 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** The zone a segment tops out in: green, then amber, then red, as on the web page. */
-internal fun zoneColor(segment: Int, n: Int): Color {
+/** The zone a segment tops out in: quiet, then loud, then too loud, each a colour of the screen's combination (`zones`, quiet first). */
+internal fun zoneColor(zones: List<Color>, segment: Int, n: Int): Color {
     val db = Ballistics.FLOOR_DB - Ballistics.FLOOR_DB * (segment + 1) / n
-    return if (db > Ballistics.RED_DB) Tint.speakers else if (db > Ballistics.AMBER_DB) Tint.queue else Tint.player
+    return if (db > Ballistics.RED_DB) zones[2] else if (db > Ballistics.AMBER_DB) zones[1] else zones[0]
 }
 
 /** How lit segment `i` is, 0..1: the one at the tip fades in and out with the level, so a bar moves smoothly. */
@@ -32,7 +32,7 @@ internal fun litAmount(i: Int, fraction: Float, n: Int): Float = (fraction * n -
  */
 internal fun DrawScope.segments(
     origin: Offset, size: Size, vertical: Boolean, n: Int, gap: Float,
-    level: Float, peak: Float, tick: Boolean, radius: Float, glow: Boolean = true,
+    level: Float, peak: Float, tick: Boolean, radius: Float, zones: List<Color>, glow: Boolean = true,
 ) {
     val length = if (vertical) size.height else size.width
     val across = if (vertical) size.width else size.height
@@ -40,7 +40,7 @@ internal fun DrawScope.segments(
     val g = min(gap, step * 0.3f)
     val peakSegment = min(n - 1, (peak * n).roundToInt() - 1)
     for (i in 0 until n) {
-        val zone = zoneColor(i, n)
+        val zone = zoneColor(zones, i, n)
         val lit = if (!tick && i == peakSegment) 1f else litAmount(i, level, n)
         val color = lerp(zone.copy(alpha = 0.16f), zone, lit)
         if (vertical) {
@@ -54,7 +54,7 @@ internal fun DrawScope.segments(
         val at = level * length
         val tip = if (vertical) Offset(origin.x + across / 2, origin.y + size.height - at) else Offset(origin.x + at, origin.y + across / 2)
         val r = across * 1.3f
-        val c = zoneColor(min(n - 1, (level * n).toInt()), n)
+        val c = zoneColor(zones, min(n - 1, (level * n).toInt()), n)
         drawCircle(Brush.radialGradient(listOf(c.copy(alpha = 0.40f), Color.Transparent), tip, r), r, tip)
     }
     if (tick && peak > 0f) {
@@ -76,6 +76,7 @@ internal fun DrawScope.segments(
 internal fun BarsLook(feed: MeterFeed, modifier: Modifier = Modifier) {
     val m = rememberTextMeasurer(cacheSize = 32)
     val soft = Ink.soft(LocalTint.current)
+    val zones = LocalWada.current.zones
     Canvas(modifier.fillMaxSize()) {
         val ch = feed.read()
         val dp = density
@@ -90,7 +91,7 @@ internal fun BarsLook(feed: MeterFeed, modifier: Modifier = Modifier) {
             label(m, if (i == 0) "L" else "R", side + name / 2, y + row * 0.64f, row * 0.46f, soft, weight = FontWeight.Bold)
             segments(
                 Offset(side + name, y), Size(size.width - 2 * side - name - num, row), false, 24, 3 * dp,
-                Ballistics.fraction(ch[i].level), Ballistics.fraction(ch[i].peak), true, 4 * dp,
+                Ballistics.fraction(ch[i].level), Ballistics.fraction(ch[i].peak), true, 4 * dp, zones,
             )
             label(m, readout(ch[i].level), size.width - side, y + row * 0.62f, row * 0.36f, Ink.text, TextAlign.Right)
         }
@@ -102,6 +103,7 @@ internal fun BarsLook(feed: MeterFeed, modifier: Modifier = Modifier) {
 internal fun TallLook(feed: MeterFeed, modifier: Modifier = Modifier) {
     val m = rememberTextMeasurer(cacheSize = 32)
     val soft = Ink.soft(LocalTint.current)
+    val zones = LocalWada.current.zones
     Canvas(modifier.fillMaxSize()) {
         val ch = feed.read()
         val dp = density
@@ -117,7 +119,7 @@ internal fun TallLook(feed: MeterFeed, modifier: Modifier = Modifier) {
             label(m, if (i == 0) "L" else "R", x + colW / 2, top + head * 0.8f, head * 0.8f, soft, weight = FontWeight.Bold)
             segments(
                 Offset(x, top + head), Size(colW, height), true, 30, 3 * dp,
-                Ballistics.fraction(ch[i].level), Ballistics.fraction(ch[i].peak), true, 4 * dp,
+                Ballistics.fraction(ch[i].level), Ballistics.fraction(ch[i].peak), true, 4 * dp, zones,
             )
             label(m, readout(ch[i].level), x + colW / 2, top + head + height + foot * 0.8f, foot * 0.7f, Ink.text)
         }

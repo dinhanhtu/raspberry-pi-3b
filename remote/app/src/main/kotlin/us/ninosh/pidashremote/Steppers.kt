@@ -1,6 +1,7 @@
 package us.ninosh.pidashremote
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,10 +16,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
 /** Number handling for the steppers, apart from the screen so it can be tested. */
@@ -53,9 +52,10 @@ private fun rememberStepper(server: Int, lo: Int, hi: Int, send: (Int, () -> Uni
 @Composable
 private fun StepPill(text: String, onClick: () -> Unit) {
     val tint = LocalTint.current
+    val shape = RoundedCornerShape(50)
     Box(
-        Modifier.background(tint.copy(alpha = 0.20f), RoundedCornerShape(50)).pressable(onClick = onClick)
-            .defaultMinSize(minWidth = 52.dp).heightIn(min = 46.dp).padding(horizontal = 14.dp),
+        Modifier.background(tint.copy(alpha = 0.18f), shape).border(1.dp, tint.copy(alpha = 0.45f), shape).pressable(onClick = onClick)
+            .defaultMinSize(minWidth = 56.dp).heightIn(min = Space.target).padding(horizontal = Space.l),
         Alignment.Center,
     ) { Text(text, style = Type.title, color = Ink.text) }
 }
@@ -65,13 +65,12 @@ private fun StepPill(text: String, onClick: () -> Unit) {
 internal fun DelayStepper(server: Int, max: Int, send: (Int, () -> Unit) -> Unit) {
     val tint = LocalTint.current
     val (shown, step) = rememberStepper(server, 0, max, send)
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.m)) {
         FieldLabel("Delay")
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             StepPill("\u221210") { step(-10) }
             Text(
-                Steps.ms(shown), style = Type.hero.copy(fontSize = 34.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
-                color = tint.mixed(androidx.compose.ui.graphics.Color.White, 0.25f), textAlign = TextAlign.Center, maxLines = 1,
+                Steps.ms(shown), style = Type.numeral, color = Ink.soft(tint), textAlign = TextAlign.Center, maxLines = 1,
             )
             StepPill("+10") { step(10) }
         }

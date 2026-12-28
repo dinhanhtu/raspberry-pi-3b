@@ -1,7 +1,10 @@
 package us.ninosh.pidashremote
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,7 +31,7 @@ private val FADE_ZONE = 24.dp
 @Composable
 fun screenPadding(): PaddingValues {
     val top = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }
-    return PaddingValues(start = 20.dp, end = 20.dp, top = top + 16.dp, bottom = LocalStackHeight.current - FADE_ZONE)
+    return PaddingValues(start = Space.xl, end = Space.xl, top = top + Space.l, bottom = LocalStackHeight.current - FADE_ZONE)
 }
 
 /** A scrolling screen with a big tinted title, for screens that are a short stack of cards. */
@@ -36,7 +39,7 @@ fun screenPadding(): PaddingValues {
 fun ScreenColumn(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(screenPadding()),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(Space.l),
     ) {
         ScreenTitle(title)
         content()
@@ -45,11 +48,16 @@ fun ScreenColumn(title: String, modifier: Modifier = Modifier, content: @Composa
 
 @Composable
 fun ScreenTitle(title: String, modifier: Modifier = Modifier) {
-    Text(title, style = Type.hero, color = Ink.text, modifier = modifier.fillMaxWidth().padding(bottom = 4.dp))
+    Text(title, style = Type.hero, color = Ink.text, modifier = modifier.fillMaxWidth().padding(bottom = Space.xs))
 }
 
-/** A small tinted heading above a group of cards. */
+/** A small tracked heading above a group of cards, on its own dark pill because it sits straight on the aurora. */
 @Composable
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
-    Text(text.uppercase(), style = Type.label, color = Ink.soft(LocalTint.current), modifier = modifier.padding(start = 4.dp, top = 6.dp))
+    Row(modifier.padding(top = Space.xs)) {
+        Text(
+            text.uppercase(), style = Type.label, color = Ink.soft(LocalTint.current),
+            modifier = Modifier.background(Ink.base.copy(alpha = 0.7f), RoundedCornerShape(50)).padding(horizontal = Space.m, vertical = Space.xs + 1.dp),
+        )
+    }
 }

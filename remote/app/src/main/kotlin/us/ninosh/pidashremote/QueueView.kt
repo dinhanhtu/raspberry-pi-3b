@@ -4,8 +4,8 @@ import org.json.JSONObject
 
 /** One queue row as drawn; plain data so an unchanged poll compares equal and draws nothing again. */
 internal data class QueueRowData(val pos: Int, val file: String, val title: String, val sub: String, val seconds: Int) {
-    /** The glow of the song, the same one the player gives it; the title stands in when the Pi sent no file. */
-    val color get() = trackColor(file.ifEmpty { title })
+    /** What picks the song's colour from the tab's combination; the title stands in when the Pi sent no file. */
+    val key get() = file.ifEmpty { title }
 }
 
 /** GET /native/queue: a window of the queue around the song on, never the whole of a long one. */

@@ -16,7 +16,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 
@@ -49,17 +48,17 @@ internal fun WifiSection(pi: Pi) {
     val m = wifi
     val networks = Networks.of(m?.networks?.ifEmpty { kept } ?: kept)
 
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.l)) {
         GlassCard {
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Space.l), Alignment.CenterVertically) {
                 SignalBars(if (m?.connected() == true) m.signal else 0)
                 Column(Modifier.weight(1f)) {
                     Text(m?.let { it.ssid.ifEmpty { it.state } } ?: "Reading\u2026", style = Type.title, color = Ink.text)
                     if (m?.connected() == true) Text(m.link(), style = Type.small, color = Ink.soft(tint))
                 }
             }
-            InfoLine("Address", m?.ip.orEmpty(), Modifier.padding(top = 8.dp))
-            Row(Modifier.padding(top = 10.dp), Arrangement.spacedBy(8.dp)) {
+            InfoLine("Address", m?.ip.orEmpty(), Modifier.padding(top = Space.s))
+            Row(Modifier.padding(top = Space.s), Arrangement.spacedBy(Space.xs)) {
                 Chip(if (busy.has("scan")) "Scanning\u2026" else "Scan networks", busy.has("scan"), { scan() })
                 if (m?.connected() == true) Chip("Disconnect", false, {
                     question = Question("Disconnect the Pi from this network? If this app reaches it over Wi-Fi, it loses the Pi until it is joined again.", "Disconnect") {
@@ -67,7 +66,7 @@ internal fun WifiSection(pi: Pi) {
                     }
                 })
             }
-            Text("Scanning briefly drops the link.", style = Type.small, color = Ink.faint(tint), modifier = Modifier.padding(top = 8.dp))
+            Text("Scanning briefly drops the link.", style = Type.small, color = Ink.soft(tint), modifier = Modifier.padding(top = Space.xs))
         }
         SectionLabel("Networks")
         NetworkList(networks, busy, scannedAt, { n -> if (n.needsPassword()) password = n else join(n, null) })

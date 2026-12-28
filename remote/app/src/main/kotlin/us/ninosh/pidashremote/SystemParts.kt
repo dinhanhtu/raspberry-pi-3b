@@ -11,16 +11,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 
 /** A name on the left in soft tint, its value on the right in white. */
 @Composable
 internal fun InfoLine(name: String, value: String, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().padding(vertical = 3.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().padding(vertical = Space.xs), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         Text(name, style = Type.small, color = Ink.soft(LocalTint.current))
         Text(
             value.ifEmpty { "\u2013" }, style = Type.body, color = Ink.text, textAlign = TextAlign.End,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 12.dp),
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = Space.m),
         )
     }
 }

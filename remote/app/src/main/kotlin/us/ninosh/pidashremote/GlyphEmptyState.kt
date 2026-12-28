@@ -26,11 +26,11 @@ import androidx.compose.ui.unit.dp
 
 /** A screen with nothing to show: a big tinted glyph breathing in a glow, one line, and what to do about it. */
 @Composable
-internal fun GlyphEmptyState(glyph: Glyph, title: String, hint: String = "", modifier: Modifier = Modifier, tint: Color = LocalTint.current) {
+internal fun GlyphEmptyState(glyph: Glyph, title: String, hint: String, modifier: Modifier = Modifier, tint: Color = LocalTint.current) {
     val breath by rememberInfiniteTransition(label = "empty").animateFloat(
         0.75f, 1f, infiniteRepeatable(tween(2200), RepeatMode.Reverse), label = "breath",
     )
-    Column(modifier.fillMaxWidth().padding(vertical = 36.dp, horizontal = 24.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
+    Column(modifier.fillMaxWidth().glass(tint, Radii.l).padding(vertical = Space.xxl, horizontal = Space.xl), Arrangement.spacedBy(Space.xs), Alignment.CenterHorizontally) {
         Box(
             Modifier.size(120.dp)
                 .drawBehind { drawCircle(Brush.radialGradient(listOf(tint.copy(alpha = 0.40f * breath), Color.Transparent), center, size.minDimension * 0.5f), size.minDimension * 0.5f) }

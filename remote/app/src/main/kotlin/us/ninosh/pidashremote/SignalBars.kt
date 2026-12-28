@@ -12,7 +12,7 @@ import androidx.compose.ui.unit.dp
 
 /** Four rising bars, lit up to the link quality; the unlit ones stay visible so the scale reads. */
 @Composable
-internal fun SignalBars(quality: Int, tint: Color = LocalTint.current, modifier: Modifier = Modifier) {
+internal fun SignalBars(quality: Int, modifier: Modifier = Modifier, tint: Color = LocalTint.current) {
     val lit = signalBars(quality)
     Canvas(modifier.size(width = 28.dp, height = 22.dp)) {
         val gap = 3.dp.toPx()

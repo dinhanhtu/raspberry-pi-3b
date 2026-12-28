@@ -1,6 +1,5 @@
 package us.ninosh.pidashremote
 
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -15,7 +14,7 @@ internal fun SystemScreen(pi: Pi) {
     var question by remember { mutableStateOf<Question?>(null) }
     ScreenColumn("System") {
         val v = vitals
-        if (v == null) Text("Reading the Pi\u2026", style = Type.body, color = Ink.soft(LocalTint.current))
+        if (v == null) Skeleton("Reading the Pi\u2026", bars = 4)
         else {
             WarningCallout(v.model.warning)
             VitalsPanel(v)

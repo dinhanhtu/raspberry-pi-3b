@@ -18,8 +18,9 @@ class SpeakersTest {
         assertEquals(130, Steps.moved(120, 10, 0, 3000))
     }
 
-    @Test fun cardTintsAlternateAroundTheScreensOwn() {
-        assertEquals(listOf(0f, -26f, 26f, -52f, 52f), (0..4).map(::hueStep))
+    @Test fun cardTintsCycleThroughTheLightsOfTheCombination() {
+        val w = Combos.speakers
+        assertEquals(listOf(w.accent, w.glow2, w.glow3, w.accent, w.glow2), (0..4).map(w::light))
     }
 
     @Test fun aBurstOfMovesLeavesOnlyTheNewestToSend() {

@@ -7,7 +7,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
 private const val POLL_MS = 3000L
@@ -17,15 +16,16 @@ private const val POLL_MS = 3000L
 internal fun SpeakersScreen(pi: Pi) {
     val audio by pi.poll("/native/audio", POLL_MS) { AudioModel(it as JSONObject) }
     val m = audio
-    val tint = LocalTint.current
+    val wada = LocalWada.current
     ScreenColumn("Speakers") {
         if (m == null) {
-            Text("Reading the speakers\u2026", style = Type.body, color = Ink.soft(tint))
+            Skeleton("Reading the speakers\u2026", bars = 4)
+            Skeleton("", bars = 3)
             return@ScreenColumn
         }
-        // Cards take their tint by position, so a card that is absent does not leave a gap in the palette.
+        // Cards take their light by position, so a card that is absent does not leave a gap in the palette.
         var n = 0
-        fun next(): Color = tint.shiftHue(hueStep(n++))
+        fun next(): Color = wada.light(n++)
         if (m.outputs.isNotEmpty()) OutputsCard(pi, m, next())
         if (m.tone.installed) SoundCard(pi, m.tone, next())
         WiredCard(pi, m, next())
@@ -93,7 +93,7 @@ private fun SpeakerVolume(pi: Pi, control: String, server: Int) {
 private fun ToneSection(pi: Pi, t: ToneModel, output: String) {
     val trim = t.trim(output)
     if (!t.installed || trim == null) return
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         FieldLabel("Tone")
         BANDS.forEachIndexed { i, b ->
             DbStepper(b.name, b.range, trim[i], t.maxTrim) { v, fail -> pi.send("/act/audio/trim", "output", output, b.key, v.toString(), failed = fail) }

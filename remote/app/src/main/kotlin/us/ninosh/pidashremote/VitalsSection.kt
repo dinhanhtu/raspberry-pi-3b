@@ -24,9 +24,9 @@ import androidx.compose.ui.unit.dp
 internal fun WarningCallout(text: String) {
     val lines = warningLines(text)
     if (lines.isEmpty()) return
-    val hot = Tint.speakers
-    Row(Modifier.fillMaxWidth().glass(hot, 24.dp).padding(16.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-        Box(Modifier.size(36.dp).background(hot, CircleShape), Alignment.Center) { Text("!", style = Type.title, color = Ink.base) }
+    val hot = Combos.hot
+    Row(Modifier.fillMaxWidth().glass(hot, Radii.l, raised = true).padding(Space.l), Arrangement.spacedBy(Space.l - 2.dp), Alignment.CenterVertically) {
+        Box(Modifier.size(40.dp).background(hot, CircleShape), Alignment.Center) { GlyphIcon(Glyph.Warning, Ink.on(hot), size = 24.dp) }
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text("POWER OR HEAT", style = Type.label, color = Ink.soft(hot))
             for (line in lines) Text(line, style = Type.body, color = Ink.text)
@@ -44,11 +44,11 @@ internal fun VitalsPanel(v: Vitals) {
             Text(m.clock, style = Type.hero, color = Ink.text)
             Text(m.day, style = Type.title, color = Ink.soft(tint))
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(Space.l))
         Row(Modifier.fillMaxWidth()) { GaugeCell(v.temperature, "Temp"); GaugeCell(v.load, "Load") }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(Space.l - 2.dp))
         Row(Modifier.fillMaxWidth()) { GaugeCell(v.memory, "Memory"); GaugeCell(v.disk, "Disk") }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(Space.l - 2.dp))
         InfoLine("Uptime", m.uptime)
         InfoLine("Address", m.address)
         Text(
@@ -60,7 +60,7 @@ internal fun VitalsPanel(v: Vitals) {
 
 @Composable
 private fun RowScope.GaugeCell(r: Reading, name: String) {
-    val tint = LocalTint.current.heated(Tint.speakers, r.heat)
+    val tint = LocalTint.current.heated(Combos.hot, r.heat)
     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
         RingGauge(r.fraction, r.text, name, tint = tint, size = 104.dp)
         Text(r.detail, style = Type.small, color = Ink.soft(tint), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
@@ -70,9 +70,9 @@ private fun RowScope.GaugeCell(r: Reading, name: String) {
 /** Reboot, one tap away from a "sure?"; the caller owns the question so nothing is sent from here. */
 @Composable
 internal fun RestartPanel(onReboot: () -> Unit) {
-    val hot = Tint.speakers
+    val hot = Combos.hot
     GlassCard(tint = hot) {
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Space.m), Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("Restart", style = Type.title, color = Ink.text)
                 Text("Music and this app drop for about a minute.", style = Type.small, color = Ink.soft(hot))

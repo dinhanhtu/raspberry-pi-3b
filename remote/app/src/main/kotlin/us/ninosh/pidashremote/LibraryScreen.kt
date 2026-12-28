@@ -23,7 +23,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
 /** How long typing may pause before the search is asked; the old screen used the same. */
@@ -58,16 +57,16 @@ internal fun LibraryScreen(pi: Pi) {
     }
 
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), list, screenPadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), list, screenPadding(), verticalArrangement = Arrangement.spacedBy(Space.s)) {
             item { ScreenTitle("Library") }
-            item { SearchField(text, { text = it }, { text = it; query = it.trim() }, Modifier.padding(bottom = 6.dp)) }
+            item { SearchField(text, { text = it }, { text = it; query = it.trim() }, Modifier.padding(bottom = Space.xs)) }
             item {
                 if (searching) SectionLabel(view?.let { "${it.items.size} found" } ?: "Searching")
                 else Breadcrumbs(path, { path = it })
             }
             val v = view
             when {
-                v == null -> Unit
+                v == null -> item { Skeleton(if (searching) "Searching\u2026" else "Reading the folder\u2026", bars = 4) }
                 v.items.isEmpty() -> item {
                     if (searching) GlyphEmptyState(Glyph.Search, "No songs match", "Try another word.")
                     else GlyphEmptyState(Glyph.Library, "Nothing here", "This folder has no music.")
@@ -78,7 +77,7 @@ internal fun LibraryScreen(pi: Pi) {
             }
         }
         AnimatedVisibility(
-            noteOn, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp),
+            noteOn, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = Space.s),
             enter = fadeIn() + slideInVertically { -it }, exit = fadeOut() + slideOutVertically { -it },
         ) { LibraryNote(note) }
     }

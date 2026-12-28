@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -38,18 +39,22 @@ internal fun rememberCover(pi: Pi, file: String): ImageBitmap? {
     return bitmap
 }
 
-/** The cover, or when there is none a glow of the track's own colour with concentric rings and a note, so it is never a grey block. */
+/**
+ * The cover, or when there is none a diagonal wash from two lights of the tab's combination with concentric rings and a
+ * note, so it is never a grey block.
+ */
 @Composable
-fun CoverArt(art: ImageBitmap?, color: Color, radius: Dp, modifier: Modifier = Modifier) {
+fun CoverArt(art: ImageBitmap?, from: Color, to: Color, radius: Dp, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(radius)
     if (art != null) {
         Image(art, null, modifier.clip(shape), contentScale = ContentScale.Crop)
         return
     }
-    Box(modifier.clip(shape).background(Brush.linearGradient(listOf(color, color.shiftHue(55f).mixed(Ink.base, 0.35f)))), Alignment.Center) {
+    Box(modifier.clip(shape).background(Brush.linearGradient(listOf(from, to.mixed(Ink.base, 0.35f)))), Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val c = Offset(size.width * 0.5f, size.height * 0.5f)
-            for (i in 1..5) drawCircle(Color.White.copy(alpha = 0.10f - i * 0.012f), size.minDimension * i * 0.11f, c, style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()))
+            val line = Stroke(1.5.dp.toPx())
+            for (i in 1..5) drawCircle(Color.White.copy(alpha = 0.10f - i * 0.012f), size.minDimension * i * 0.11f, c, style = line)
         }
         GlyphIcon(Glyph.Note, Color.White.copy(alpha = 0.9f), size = (radius.value * 2.4f).coerceAtLeast(20f).dp)
     }

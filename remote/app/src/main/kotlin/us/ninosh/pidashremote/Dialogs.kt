@@ -37,22 +37,22 @@ internal class Question(val message: String, val yes: String, val run: () -> Uni
 
 /** The pane both dialogs sit on: opaque under the glass, because a dialog window has no aurora behind it. */
 @Composable
-private fun DialogPane(onClose: () -> Unit, tint: Color, content: @Composable ColumnScope.() -> Unit) {
+internal fun DialogPane(onClose: () -> Unit, tint: Color, content: @Composable ColumnScope.() -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
-            Modifier.padding(horizontal = 24.dp).fillMaxWidth().background(Ink.base, RoundedCornerShape(28.dp)).glass(tint, 28.dp).padding(22.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp), content = content,
+            Modifier.padding(horizontal = Space.xxl).fillMaxWidth().background(LocalWada.current.base, RoundedCornerShape(Radii.l)).glass(tint, Radii.l, raised = true, scrim = 0.7f).padding(Space.xl + 2.dp),
+            verticalArrangement = Arrangement.spacedBy(Space.l), content = content,
         )
     }
 }
 
 /** Asks before anything destructive; nothing is sent unless the yes button is pressed. */
 @Composable
-internal fun AskDialog(question: Question?, tint: Color = Tint.speakers, onClose: () -> Unit) {
+internal fun AskDialog(question: Question?, tint: Color = Combos.hot, onClose: () -> Unit) {
     if (question == null) return
     DialogPane(onClose, tint) {
         Text(question.message, style = Type.body, color = Ink.text)
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp, Alignment.End)) {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Space.m, Alignment.End)) {
             Chip("Cancel", false, onClose, tint = tint)
             Chip(question.yes, true, { onClose(); question.run() }, tint = tint)
         }
@@ -76,11 +76,11 @@ internal fun PasswordDialog(network: String, onDone: (String) -> Unit, onClose: 
             visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { submit() }),
-            modifier = Modifier.fillMaxWidth().focusRequester(focus).background(tint.copy(alpha = 0.14f), RoundedCornerShape(16.dp)).padding(16.dp),
+            modifier = Modifier.fillMaxWidth().focusRequester(focus).background(tint.copy(alpha = 0.14f), RoundedCornerShape(Radii.s)).padding(Space.l),
         )
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Space.m), Alignment.CenterVertically) {
             Chip(if (shown) "Hide" else "Show", shown, { shown = !shown }, tint = tint)
-            Row(Modifier.weight(1f), Arrangement.spacedBy(10.dp, Alignment.End)) {
+            Row(Modifier.weight(1f), Arrangement.spacedBy(Space.m, Alignment.End)) {
                 Chip("Cancel", false, onClose, tint = tint)
                 Chip("Connect", text.isNotEmpty(), { submit() }, tint = tint)
             }

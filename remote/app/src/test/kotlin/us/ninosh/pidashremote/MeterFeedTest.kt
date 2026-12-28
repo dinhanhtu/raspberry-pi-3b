@@ -1,5 +1,6 @@
 package us.ninosh.pidashremote
 
+import androidx.compose.ui.graphics.Color
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -61,12 +62,16 @@ class MeterFeedTest {
     }
 
     @Test fun segmentsTopOutInGreenThenAmberThenRed() {
-        assertEquals(Tint.player, zoneColor(0, 24))
-        assertEquals(Tint.player, zoneColor(14, 24)) // tops out at -18 dB
-        assertEquals(Tint.queue, zoneColor(15, 24))
-        assertEquals(Tint.queue, zoneColor(20, 24)) // tops out at -6 dB
-        assertEquals(Tint.speakers, zoneColor(21, 24))
-        assertEquals(Tint.speakers, zoneColor(29, 30))
+        val quiet = Color.Green
+        val loud = Color.Yellow
+        val hot = Color.Red
+        val zones = listOf(quiet, loud, hot)
+        assertEquals(quiet, zoneColor(zones, 0, 24))
+        assertEquals(quiet, zoneColor(zones, 14, 24)) // tops out at -18 dB
+        assertEquals(loud, zoneColor(zones, 15, 24))
+        assertEquals(loud, zoneColor(zones, 20, 24)) // tops out at -6 dB
+        assertEquals(hot, zoneColor(zones, 21, 24))
+        assertEquals(hot, zoneColor(zones, 29, 30))
     }
 
     @Test fun theSegmentAtTheTipIsPartlyLitSoABarMovesSmoothly() {

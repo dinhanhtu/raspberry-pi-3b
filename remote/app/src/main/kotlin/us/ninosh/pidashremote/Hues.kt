@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.lerp
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 
 /** Colour maths by hand: android.graphics.Color is a stub under JVM unit tests, and these are worth testing. */
 
@@ -38,12 +39,27 @@ fun Color.toHsv(): FloatArray {
     return floatArrayOf((hue + 360f) % 360f, if (hi == 0f) 0f else d / hi, hi)
 }
 
-fun Color.shiftHue(degrees: Float): Color {
-    val (h, s, v) = toHsv()
-    return hsv(h + degrees, s, v).copy(alpha = alpha)
+/** The same hue and saturation at another brightness: how a Wada colour is lifted or dimmed without changing which colour it is. */
+fun Color.withValue(value: Float): Color {
+    val (h, s) = toHsv()
+    return hsv(h, s, value.coerceIn(0f, 1f)).copy(alpha = alpha)
 }
 
 fun Color.mixed(other: Color, t: Float): Color = lerp(this, other, t)
 
-/** A glow colour for a track: the same file always gets the same one, bright enough to light a black screen. */
-fun trackColor(key: String): Color = hsv((key.hashCode() and 0x7fffffff) % 360f, 0.62f, 0.95f)
+/** WCAG relative luminance of an opaque colour. */
+fun Color.luminance(): Float {
+    fun lin(c: Float) = if (c <= 0.03928f) c / 12.92f else ((c + 0.055f) / 1.055f).pow(2.4f)
+    return 0.2126f * lin(red) + 0.7152f * lin(green) + 0.0722f * lin(blue)
+}
+
+/** WCAG contrast ratio, 1 (none) to 21 (black on white). */
+fun contrastRatio(a: Color, b: Color): Float {
+    val la = a.luminance()
+    val lb = b.luminance()
+    return (max(la, lb) + 0.05f) / (min(la, lb) + 0.05f)
+}
+
+/** This colour, with its own alpha, laid over an opaque `bg` in plain sRGB, the way the compositor does it. */
+fun Color.over(bg: Color): Color =
+    Color(bg.red + (red - bg.red) * alpha, bg.green + (green - bg.green) * alpha, bg.blue + (blue - bg.blue) * alpha)

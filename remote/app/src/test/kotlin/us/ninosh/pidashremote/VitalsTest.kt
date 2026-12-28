@@ -44,10 +44,10 @@ class VitalsTest {
     }
 
     @Test fun heatingKeepsTheColourAtZeroAndReachesTheHotOneAtOne() {
-        val blue = Tint.system
-        assertEquals(blue, blue.heated(Tint.speakers, 0f))
-        val end = blue.heated(Tint.speakers, 1f)
-        assertEquals(Tint.speakers.toHsv()[0], end.toHsv()[0], 1f)
+        val blue = Combos.system.accent
+        assertEquals(blue, blue.heated(Combos.hot, 0f))
+        val end = blue.heated(Combos.hot, 1f)
+        assertEquals(Combos.hot.toHsv()[0], end.toHsv()[0], 1f)
     }
 
     @Test fun heatingNeverGoesGrey() {

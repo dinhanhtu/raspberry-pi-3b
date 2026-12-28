@@ -26,17 +26,15 @@ internal fun SearchField(text: String, onText: (String) -> Unit, onSubmit: (Stri
     val tint = LocalTint.current
     val focus = LocalFocusManager.current
     Row(
-        modifier.fillMaxWidth().glass(tint, 30.dp).height(56.dp).padding(start = 18.dp, end = 8.dp),
-        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+        modifier.fillMaxWidth().glass(tint, Radii.bar).height(56.dp).padding(start = Space.xl, end = Space.xs),
+        Arrangement.spacedBy(Space.m), Alignment.CenterVertically,
     ) {
         GlyphIcon(Glyph.Search, tint.mixed(Color.White, 0.3f), size = 22.dp)
         BasicTextField(
             text, onText, Modifier.weight(1f), singleLine = true, textStyle = Type.body.copy(color = Ink.text), cursorBrush = SolidColor(tint),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { onSubmit(text); focus.clearFocus() }),
-            decorationBox = { field -> Box { if (text.isEmpty()) Text("Search songs", style = Type.body, color = Ink.faint(tint)); field() } },
+            decorationBox = { field -> Box { if (text.isEmpty()) Text("Search songs", style = Type.body, color = Ink.soft(tint)); field() } },
         )
-        if (text.isNotEmpty()) Box(Modifier.size(40.dp).pressable { onSubmit("") }, Alignment.Center) {
-            GlyphIcon(Glyph.Close, Ink.soft(tint), size = 18.dp)
-        }
+        if (text.isNotEmpty()) RoundButton(Glyph.Close, "Clear the search", { onSubmit("") }, circle = 36.dp)
     }
 }

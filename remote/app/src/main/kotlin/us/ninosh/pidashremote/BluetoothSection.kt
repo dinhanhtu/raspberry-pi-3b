@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
@@ -28,9 +29,9 @@ internal fun BluetoothSection(pi: Pi) {
     var question by remember { mutableStateOf<Question?>(null) }
     val power = rememberSetting()
     val model = m
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.l)) {
         GlassCard {
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Space.m), Alignment.CenterVertically) {
                 GlyphIcon(Glyph.Bluetooth, tint, size = 28.dp)
                 Column(Modifier.weight(1f)) {
                     Text("Powered", style = Type.title, color = Ink.text)
@@ -47,15 +48,15 @@ internal fun BluetoothSection(pi: Pi) {
         for (d in paired) DeviceCard(pi, d, busy) { question = it }
         GlassCard {
             Text("PAIRING", style = Type.label, color = Ink.soft(tint))
-            Text("Put the speaker in pairing mode, then scan.", style = Type.small, color = Ink.soft(tint), modifier = Modifier.padding(top = 4.dp, bottom = 10.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Put the speaker in pairing mode, then scan.", style = Type.small, color = Ink.soft(tint), modifier = Modifier.padding(top = Space.xs, bottom = Space.m))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalArrangement = Arrangement.spacedBy(0.dp)) {
                 for (s in SCAN_SECONDS) {
                     val key = "scan$s"
                     Chip(if (busy.has(key)) "Working\u2026" else "Scan $s s", busy.has(key), { busy.run(pi, key, "/act/bluetooth/scan", "seconds", s.toString()) })
                 }
             }
             if (model != null && model.devices.isEmpty()) {
-                Text("No devices known. Power on the adapter and scan.", style = Type.small, color = Ink.faint(tint), modifier = Modifier.padding(top = 12.dp))
+                Text("No devices known. Power on the adapter and scan.", style = Type.small, color = Ink.soft(tint), modifier = Modifier.padding(top = Space.m))
             }
         }
         for (d in seen) DeviceCard(pi, d, busy) { question = it }
@@ -63,20 +64,20 @@ internal fun BluetoothSection(pi: Pi) {
     AskDialog(question) { question = null }
 }
 
-/** A connected device glows a shade toward teal, so the one playing is the one that stands out. */
+/** A connected device takes the combination's second light, and its state is spelled out, so the one playing stands out. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DeviceCard(pi: Pi, d: BluetoothModel.Device, busy: Busy, ask: (Question) -> Unit) {
-    val tint = if (d.connected) LocalTint.current.shiftHue(-35f) else LocalTint.current
-    GlassCard(tint = tint, radius = 24.dp) {
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            GlyphIcon(Glyph.Bluetooth, if (d.connected) tint else Ink.faint(tint), size = 24.dp)
+    val tint = if (d.connected) LocalWada.current.glow2 else LocalTint.current
+    GlassCard(tint = tint) {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Space.m), Alignment.CenterVertically) {
+            GlyphIcon(Glyph.Bluetooth, if (d.connected) tint.mixed(Color.White, 0.3f) else Ink.faint(tint), size = 24.dp)
             Column(Modifier.weight(1f)) {
                 Text(d.title(), style = Type.body, color = Ink.text)
                 Text(d.mac + " \u00b7 " + d.state(), style = Type.small, color = Ink.soft(tint))
             }
         }
-        FlowRow(Modifier.padding(top = 12.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+        FlowRow(Modifier.padding(top = Space.m), Arrangement.spacedBy(Space.xs), Arrangement.spacedBy(0.dp)) {
             for (a in deviceActions(d)) {
                 val key = d.mac + a.action
                 val send = { busy.run(pi, key, "/act/bluetooth/action", "mac", d.mac, "action", a.action) }

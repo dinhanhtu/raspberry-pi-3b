@@ -75,6 +75,7 @@ internal fun SpectrumLook(pi: Pi, modifier: Modifier = Modifier) {
     LaunchedEffect(resumed) { if (resumed) runFrames({ feed.moving }) { feed.fall(it) } }
     val m = rememberTextMeasurer(cacheSize = 16)
     val soft = Ink.soft(LocalTint.current)
+    val zones = LocalWada.current.zones
     Canvas(modifier.fillMaxSize()) {
         val bands = feed.read()
         val n = bands.size
@@ -87,7 +88,7 @@ internal fun SpectrumLook(pi: Pi, modifier: Modifier = Modifier) {
         for (i in 0 until n) {
             segments(
                 Offset(side + i * step, top), Size(step - gap, height), true, SEGMENTS, gap,
-                Ballistics.fraction(bands[i].level), Ballistics.fraction(bands[i].peak), false, 2 * density, glow = false,
+                Ballistics.fraction(bands[i].level), Ballistics.fraction(bands[i].peak), false, 2 * density, zones, glow = false,
             )
         }
         for (hz in MARKS) {
