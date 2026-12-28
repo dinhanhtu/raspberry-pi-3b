@@ -30,7 +30,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::host::audio::repair_default;
-use crate::host::{avsync, boost, shape, sinks};
+use crate::host::{avsync, boost, shape, sinks, wired};
 
 const CHUNK: usize = 8_192;
 /// A sink may hold this long; past it the sink is behind realtime and frames
@@ -389,7 +389,7 @@ fn session(inner: &Inner, route: &Route, capture: &mut Child) {
         return;
     };
     let mut carry: Vec<u8> = Vec::with_capacity(shape::FRAME);
-    let mut ring = shape::Ring::default();
+    let mut line = wired::Line::default();
     let mut limiter = boost::Limiter::default();
     let mut wired = Sink::new("default");
     let mut bt: Vec<Sink> = route
@@ -397,8 +397,6 @@ fn session(inner: &Inner, route: &Route, capture: &mut Child) {
         .iter()
         .map(|entry| Sink::new(&play_device(entry)))
         .collect();
-    let mut applied = usize::MAX;
-    let mut primed = false;
     let mut last_read = Instant::now();
     let mut follower = avsync::Follower::new(Instant::now());
 
@@ -437,10 +435,8 @@ fn session(inner: &Inner, route: &Route, capture: &mut Child) {
         // session ends the way a receiver's does.
         if streaming && !pending && (!sender || last_read.elapsed() > NO_DATA) {
             end(&mut wired, &mut bt, inner);
-            ring = shape::Ring::default();
+            line.reset();
             limiter.reset();
-            applied = usize::MAX;
-            primed = false;
         }
         // Taking the outputs comes before reading anything, because a burst may
         // be all there is: with no sender the loopback hands over no data at
@@ -498,18 +494,24 @@ fn session(inner: &Inner, route: &Route, capture: &mut Child) {
         // sinks do not wait on it: each holds its own delay line, filled from
         // the capture itself, so one speaker's hold never starves another.
         let shape = shape::current();
-        if let Some(levelled) = stage_out(
-            &mut ring,
-            &mut primed,
-            &mut applied,
-            shape.frames(),
+        match line.push(
             &chunk,
+            shape.frames(),
             shape.level,
+            wired::muted() && !pending,
         ) {
-            // The meter reads what the wired card is handed, from AirPlay as it
-            // does from MPD's stage.
-            super::meter::record(&levelled);
-            wired.feed(&levelled, 0, &inner.wired, inner);
+            // The meter reads what the wired card is handed, from AirPlay as
+            // it does from MPD's stage; switched off, it still follows.
+            wired::Out::Play(levelled) => {
+                super::meter::record(&levelled);
+                wired.feed(&levelled, 0, &inner.wired, inner);
+            }
+            wired::Out::Meter(levelled) => {
+                // The card is let go, so nothing else is locked out of it.
+                wired.close(&inner.wired);
+                super::meter::record(&levelled);
+            }
+            wired::Out::Filling => {}
         }
         // Bluetooth gets the frames straight through (its AVRCP volume is the
         // control there, so a second software level would just double-attenuate)
@@ -533,45 +535,6 @@ fn boosted(limiter: &mut boost::Limiter, chunk: Vec<u8>) -> Vec<u8> {
         return chunk;
     }
     limiter.process(&chunk, boost::linear(step.db))
-}
-
-/// The wired path's bytes for this pass: the capture held back by the stage's
-/// delay and levelled. `None` while the line is still filling, which is time the
-/// Bluetooth sinks do not lose — they take the capture directly.
-fn stage_out(
-    ring: &mut shape::Ring,
-    primed: &mut bool,
-    applied: &mut usize,
-    target: usize,
-    chunk: &[u8],
-    level: u8,
-) -> Option<Vec<u8>> {
-    let mut out;
-    if target == 0 {
-        out = chunk.to_vec();
-    } else {
-        if !*primed {
-            ring.push(chunk);
-            if ring.len() < target {
-                return None;
-            }
-            *primed = true;
-        } else {
-            ring.push(chunk);
-            if *applied != target {
-                // The knob moved: growing prepends silence, shrinking drops the
-                // oldest frames, both at a chunk boundary so nothing clicks.
-                ring.shift_to(target);
-            }
-        }
-        *applied = target;
-        out = ring.drain_ready(target);
-        if out.is_empty() {
-            return None;
-        }
-    }
-    shape::gain(&mut out, level);
-    Some(out)
 }
 
 /// Everything the router plays into is an `aplay` reading raw S16_LE frames
