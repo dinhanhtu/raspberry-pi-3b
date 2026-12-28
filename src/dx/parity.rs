@@ -392,7 +392,7 @@ const WIFI_FIELDS: [&str; 2] = ["next", "scan"];
 /// The per-network form, which the capture's page never drew: the Pi it was
 /// taken from had scanned nothing yet, so its networks card is the empty state.
 /// The action is held to the panel that draws it, not to the capture.
-const WIFI_ROW_FORMS: [&str; 1] = ["/act/wifi/connect"];
+const WIFI_ROW_FORMS: [&str; 2] = ["/act/wifi/connect", "/act/wifi/forget"];
 const WIFI_ROW_FIELDS: [&str; 2] = ["ssid", "password"];
 
 #[tokio::test(flavor = "multi_thread")]

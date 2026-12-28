@@ -18,6 +18,7 @@ use crate::dx::api;
 use crate::dx::flash::{FlashSlot, settle};
 use crate::dx::held::{Held, Press};
 use crate::dx::nudge::Nudge;
+use crate::dx::panel::wifi_tags::Tags;
 use crate::dx::poll;
 use crate::dx::post;
 use crate::dx::read::wifi::Network;
@@ -202,13 +203,7 @@ fn JoinRow(network: Network, path: String) -> Element {
                     div { class: "t", "{ssid}" }
                     div { class: "muted small", "{word} · {network.signal} dBm · {security}" }
                 }
-                span { class: "row tight",
-                    if network.active {
-                        span { class: "badge good", "connected" }
-                    } else if network.saved {
-                        span { class: "badge", "saved" }
-                    }
-                }
+                Tags { network: network.clone(), path: path.clone() }
             }
             form {
                 method: "post",

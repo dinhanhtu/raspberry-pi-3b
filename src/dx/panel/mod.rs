@@ -17,3 +17,4 @@ pub mod saved;
 pub mod search;
 pub mod system;
 pub mod wifi;
+pub mod wifi_tags;
