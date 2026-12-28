@@ -76,6 +76,7 @@ pub fn routes() -> Router<FullstackState> {
         .route("/act/wifi/scan", post(wifi::scan))
         .route("/act/wifi/connect", post(wifi::connect))
         .route("/act/wifi/disconnect", post(wifi::disconnect))
+        .route("/act/wifi/forget", post(wifi::forget))
         .layer(axum::middleware::from_fn(outcome_only))
 }
 

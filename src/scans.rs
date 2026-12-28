@@ -27,6 +27,15 @@ impl<T: Clone> ScanCache<T> {
         }
     }
 
+    /// Change what is kept without making it look newer than the scan was.
+    pub fn edit(&self, change: impl FnOnce(&mut T)) {
+        if let Ok(mut slot) = self.slot.lock() {
+            if let Some((_, value)) = slot.as_mut() {
+                change(value);
+            }
+        }
+    }
+
     pub fn get(&self, ttl: Duration) -> Option<T> {
         let slot = self.slot.lock().ok()?;
         let (at, value) = slot.as_ref()?;
@@ -60,5 +69,15 @@ mod tests {
         );
         // An already-expired ttl must not hand back the old value.
         assert!(cache.get(Duration::ZERO).is_none());
+    }
+
+    #[test]
+    fn an_edit_keeps_the_scans_age() {
+        let cache = ScanCache::new();
+        cache.put(vec![1, 2]);
+        cache.edit(|list| list.retain(|n| *n != 1));
+        assert_eq!(cache.get(Duration::from_secs(10)), Some(vec![2]));
+        assert!(cache.get(Duration::ZERO).is_none(), "still the old scan");
+        ScanCache::<Vec<u8>>::new().edit(|list| list.clear());
     }
 }
