@@ -86,6 +86,11 @@ impl Config {
     }
 }
 
+/// The process environment is shared by every test in the binary: a test that
+/// writes it holds this while it does.
+#[cfg(test)]
+pub(crate) static ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -109,6 +114,7 @@ mod tests {
     /// the binary, so two tests that write it race against each other.
     #[test]
     fn env_defaults_and_overrides() {
+        let _env = ENV_LOCK.blocking_lock();
         for key in KEYS {
             unsafe { env::remove_var(key) };
         }

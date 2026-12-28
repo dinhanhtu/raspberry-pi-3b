@@ -120,7 +120,15 @@ mod tests {
     /// beside a value of the right shape, so the app keeps its last good one.
     #[tokio::test]
     async fn a_read_with_no_mpd_carries_the_reason_and_the_shape() {
+        // A port nothing listens on, not the default: a dev machine may run its own mpd.
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .and_then(|listener| listener.local_addr())
+            .expect("a free port")
+            .port();
+        let _env = crate::config::ENV_LOCK.lock().await;
+        unsafe { std::env::set_var("MPD_PORT", port.to_string()) };
         let (status, body) = get_json(routes::<()>(), "/native/queue").await;
+        unsafe { std::env::remove_var("MPD_PORT") };
         assert_eq!(status, StatusCode::OK);
         assert!(body["error"].is_string(), "{body}");
         assert!(body["value"]["entries"].is_array(), "{body}");
