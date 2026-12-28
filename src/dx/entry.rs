@@ -10,6 +10,7 @@ use dioxus::server::{DioxusRouterExt, ServeConfig};
 use crate::boot;
 use crate::config::Config;
 use crate::dx::{App, assets, plumbing};
+use crate::host;
 
 pub fn serve() {
     let cfg = Config::from_env();
@@ -29,6 +30,9 @@ pub fn serve() {
     let runtime = tokio::runtime::Runtime::new().expect("tokio runtime");
     runtime.block_on(async move {
         boot::cycle_pipe_output(&cfg).await;
+        // Off the serving path: each attempt can take up to 25 s.
+        let sinks = cfg.bt_sinks.clone();
+        tokio::spawn(async move { host::btlink::connect_sinks(&sinks).await });
         let app = plumbing::routes().serve_dioxus_application(serve_config, App);
         let app = plumbing::guard(app, &cfg);
         let listener = tokio::net::TcpListener::bind((cfg.host.as_str(), cfg.port))
