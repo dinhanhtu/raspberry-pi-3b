@@ -69,7 +69,11 @@ internal fun WifiSection(pi: Pi) {
             Text("Scanning briefly drops the link.", style = Type.small, color = Ink.soft(tint), modifier = Modifier.padding(top = Space.xs))
         }
         SectionLabel("Networks")
-        NetworkList(networks, busy, scannedAt, { n -> if (n.needsPassword()) password = n else join(n, null) })
+        NetworkList(networks, busy, scannedAt, { n -> if (n.needsPassword()) password = n else join(n, null) }, { n ->
+            question = Question("Forget ${n.ssid}? Its saved password is deleted and the Pi will not join it by itself again.", "Forget") {
+                busy.run(pi, "forget" + n.ssid, "/act/wifi/forget", "ssid", n.ssid)
+            }
+        })
     }
     AskDialog(question) { question = null }
     password?.let { n -> PasswordDialog(n.ssid, { join(n, it) }) { password = null } }
