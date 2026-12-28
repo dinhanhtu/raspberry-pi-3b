@@ -6,6 +6,7 @@
 use std::time::Duration;
 
 use crate::exec;
+use crate::host::wifi_saved;
 
 const SSID_MAX: usize = 64;
 const WIFI_FIELDS: &str = "ACTIVE,SSID,SIGNAL,SECURITY";
@@ -115,20 +116,6 @@ async fn device_name() -> String {
     "wlan0".into()
 }
 
-async fn saved_ssids() -> Vec<String> {
-    let out = exec::run(
-        &["nmcli", "-g", "802-11-wireless.ssid", "connection", "show"],
-        Duration::from_secs(5),
-    )
-    .await;
-    out.text
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .map(str::to_string)
-        .collect()
-}
-
 pub async fn status() -> WifiStatus {
     let device = device_name().await;
     let (list, states) = tokio::join!(
@@ -208,7 +195,7 @@ pub async fn scan() -> Vec<Network> {
             ],
             Duration::from_secs(15)
         ),
-        saved_ssids(),
+        wifi_saved::saved_ssids(),
     );
     rank(parse_list(&list.text, &saved))
 }

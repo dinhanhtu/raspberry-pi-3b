@@ -9,7 +9,7 @@ use axum::response::Response;
 use super::forms;
 use super::reply;
 use super::rules::wifi as rules;
-use crate::host::{wifi, wifi_forget};
+use crate::host::{wifi, wifi_saved};
 use crate::scans;
 
 pub async fn scan(Form(form): Form<forms::NextForm>) -> Response {
@@ -47,7 +47,7 @@ pub async fn forget(Form(form): Form<forms::ConnectForm>) -> Response {
         Ok((ssid, _)) => ssid,
         Err(err) => return reply::flash(&target, "/wifi", Err(err)),
     };
-    let outcome = wifi_forget::forget(&ssid).await;
+    let outcome = wifi_saved::forget(&ssid).await;
     if outcome.is_ok() {
         // The scan on screen keeps its age but stops calling it saved.
         scans::WIFI.edit(|list| {

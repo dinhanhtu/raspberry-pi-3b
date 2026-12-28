@@ -24,5 +24,5 @@ pub mod spectrum;
 pub mod system;
 pub mod tone;
 pub mod wifi;
-pub mod wifi_forget;
+pub mod wifi_saved;
 pub mod wired;

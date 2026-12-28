@@ -1,4 +1,6 @@
-// Forgetting a saved Wi-Fi network: deleting its NetworkManager profiles.
+// The Wi-Fi networks this host has saved, and forgetting one: deleting its
+// NetworkManager profiles. `connection show` cannot print the SSID inside a
+// profile for all of them at once, so each profile is asked on its own.
 //
 // Like the rest of wifi.rs, the name only ever reaches nmcli as an argv entry.
 
@@ -27,12 +29,8 @@ fn matching(profiles: &[(String, String)], ssid: &str) -> Vec<String> {
         .collect()
 }
 
-/// The link in use is refused: forgetting it cuts the Pi off a network it may
-/// only be reachable through, and nothing here could join it back.
-pub async fn forget(ssid: &str) -> Result<(), String> {
-    if wifi::status().await.ssid.as_deref() == Some(ssid.trim()) {
-        return Err("connected now; join another network first".into());
-    }
+/// Every Wi-Fi profile as (uuid, the SSID it joins).
+async fn profiles() -> Vec<(String, String)> {
     let listed = exec::run(
         &["nmcli", "-t", "-f", "UUID,TYPE", "connection", "show"],
         Duration::from_secs(5),
@@ -53,8 +51,27 @@ pub async fn forget(ssid: &str) -> Result<(), String> {
             Duration::from_secs(5),
         )
         .await;
-        profiles.push((uuid, own.text));
+        profiles.push((uuid, own.text.trim().to_string()));
     }
+    profiles
+}
+
+pub async fn saved_ssids() -> Vec<String> {
+    profiles()
+        .await
+        .into_iter()
+        .map(|(_, ssid)| ssid)
+        .filter(|ssid| !ssid.is_empty())
+        .collect()
+}
+
+/// The link in use is refused: forgetting it cuts the Pi off a network it may
+/// only be reachable through, and nothing here could join it back.
+pub async fn forget(ssid: &str) -> Result<(), String> {
+    if wifi::status().await.ssid.as_deref() == Some(ssid.trim()) {
+        return Err("connected now; join another network first".into());
+    }
+    let profiles = profiles().await;
     let found = matching(&profiles, ssid);
     if found.is_empty() {
         return Err("no saved network with that name".into());
