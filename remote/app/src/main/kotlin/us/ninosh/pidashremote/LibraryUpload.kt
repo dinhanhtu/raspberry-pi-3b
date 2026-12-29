@@ -4,35 +4,13 @@ import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.OpenableColumns
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import java.io.FileNotFoundException
-import kotlinx.coroutines.delay
 
 /** Where songs go when the library is open at its top, so a phone does not scatter files among the Pi's own folders. */
 internal const val UPLOAD_FOLDER = "Uploads"
@@ -64,13 +42,19 @@ internal class Uploads(private val pi: Pi, private val context: Context) {
     /** The file being sent, then the summary. */
     var line by mutableStateOf("")
         private set
-    /** 0..1 of the file being sent. */
+    /** Speed and time left, under the file name while sending. */
+    var detail by mutableStateOf("")
+        private set
+    /** 0..1 of the batch when every size is known, else of the file being sent. */
     var fraction by mutableFloatStateOf(0f)
         private set
 
     private var stored = 0
     private var already = 0
     private var failed = 0
+    private var total = -1L
+    private var doneBytes = 0L
+    private var rate = Rate()
     @Volatile private var cancelled = false
     private var reading = false
     /** Tells a folder read that finishes late whether its batch is still the one wanted. */
@@ -84,7 +68,9 @@ internal class Uploads(private val pi: Pi, private val context: Context) {
 
     fun start(uris: List<Uri>, folder: String) {
         if (uris.isEmpty() || !begin("")) return
-        send(uris.map { describe(it) }, 0, folder)
+        val items = uris.map { describe(it) }
+        plan(items)
+        send(items, 0, folder)
     }
 
     /** A whole folder: it goes in as a folder of the same name under `folder`, its sub-folders kept. */
@@ -101,9 +87,16 @@ internal class Uploads(private val pi: Pi, private val context: Context) {
                 if (found == null || found.items.isEmpty()) {
                     active = false
                     line = if (found == null) "The phone could not read that folder" else "No music files in ${found.name}"
-                } else send(found.items, 0, target)
+                } else { plan(found.items); send(found.items, 0, target) }
             }
         }.start()
+    }
+
+    /** The batch's size, when the phone knows every file's, so the bar and the time left cover all of it. */
+    private fun plan(items: List<Picked>) {
+        total = if (items.all { it.size >= 0 }) items.sumOf { it.size } else -1L
+        doneBytes = 0
+        rate = Rate()
     }
 
     private fun begin(reading: String): Boolean {
@@ -122,12 +115,13 @@ internal class Uploads(private val pi: Pi, private val context: Context) {
         if (i == items.size) return finish(folder)
         val item = items[i]
         line = "Uploading ${i + 1} of ${items.size}: ${item.name}"
-        fraction = 0f
+        fraction = if (total > 0) doneBytes.toFloat() / total else 0f
         val path = "/native/upload?name=" + Form.encode(item.name) + "&dir=" + Form.encode(joinFolder(folder, item.dir))
         val open = PiApi.Source { context.contentResolver.openInputStream(item.uri) ?: throw FileNotFoundException() }
-        val progress = PiApi.Progress { if (item.size > 0) fraction = (it.toFloat() / item.size).coerceIn(0f, 1f) }
+        val progress = PiApi.Progress { progressed(item, it) }
         pi.remote.upload(path, open, item.size, progress, { cancelled }) { reply ->
             if (cancelled && !reply.ok()) return@upload finish(folder)
+            if (item.size > 0) doneBytes += item.size
             when {
                 reply.ok() -> stored++
                 reply.value == Reply.ALREADY_THERE -> already++
@@ -137,8 +131,21 @@ internal class Uploads(private val pi: Pi, private val context: Context) {
         }
     }
 
+    private fun progressed(item: Picked, sent: Long) {
+        val soFar = doneBytes + sent
+        rate.add(SystemClock.uptimeMillis(), soFar)
+        if (total > 0) {
+            fraction = (soFar.toFloat() / total).coerceIn(0f, 1f)
+            detail = uploadDetail(rate.perSecond(), (total - soFar).coerceAtLeast(0))
+        } else {
+            if (item.size > 0) fraction = (sent.toFloat() / item.size).coerceIn(0f, 1f)
+            detail = uploadDetail(rate.perSecond(), -1)
+        }
+    }
+
     private fun finish(folder: String) {
         active = false
+        detail = ""
         line = uploadSummary(stored, already, failed, folder, cancelled)
         if (stored > 0) pi.later()
     }
@@ -157,27 +164,3 @@ internal class Uploads(private val pi: Pi, private val context: Context) {
         return Picked(uri, name ?: uri.lastPathSegment.orEmpty().substringAfterLast('/'), size)
     }
 }
-
-/** Which file is going and how far along it is; then what the batch came to, for a few seconds. */
-@Composable
-internal fun UploadStrip(uploads: Uploads, modifier: Modifier = Modifier) {
-    val tint = LocalTint.current
-    LaunchedEffect(uploads.visible, uploads.active) { if (uploads.visible && !uploads.active) { delay(SUMMARY_MS); uploads.clear() } }
-    AnimatedVisibility(uploads.visible, modifier, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-        Column(Modifier.padding(bottom = Space.s)) {
-            Column(Modifier.fillMaxWidth().glass(tint, Radii.m).padding(Space.m), verticalArrangement = Arrangement.spacedBy(Space.s)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(uploads.line, Modifier.weight(1f), style = Type.small, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (uploads.active) RoundButton(Glyph.Close, "Cancel the upload", uploads::cancel, circle = 28.dp)
-                }
-                if (uploads.active) {
-                    Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)).background(tint.copy(alpha = 0.2f))) {
-                        Box(Modifier.fillMaxWidth(uploads.fraction).height(6.dp).background(tint, RoundedCornerShape(50)))
-                    }
-                }
-            }
-        }
-    }
-}
-
-private const val SUMMARY_MS = 5000L
