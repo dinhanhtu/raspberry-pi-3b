@@ -51,6 +51,8 @@ mod parity;
 #[cfg(feature = "server")]
 mod plumbing;
 #[cfg(feature = "server")]
+mod upload;
+#[cfg(feature = "server")]
 pub mod table {
     include!(concat!(env!("OUT_DIR"), "/dx_bundle.rs"));
 }

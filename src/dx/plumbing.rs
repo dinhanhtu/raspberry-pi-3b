@@ -44,6 +44,7 @@ pub fn routes() -> Router<FullstackState> {
         .merge(super::act::routes())
         .merge(super::media::routes())
         .merge(super::native::routes())
+        .merge(super::upload::routes())
 }
 
 /// Wrap the finished server - dioxus's pages and server functions included - in

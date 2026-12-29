@@ -23,6 +23,7 @@ pub mod sinks;
 pub mod spectrum;
 pub mod system;
 pub mod tone;
+pub mod upload;
 pub mod wifi;
 pub mod wifi_saved;
 pub mod wired;

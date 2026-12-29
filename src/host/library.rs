@@ -14,7 +14,7 @@ use rusqlite::{Connection, OpenFlags};
 use crate::config::Config;
 use crate::exec;
 
-const AUDIO_EXT: [&str; 8] = [
+pub const AUDIO_EXT: [&str; 8] = [
     ".flac", ".mp3", ".m4a", ".ogg", ".opus", ".wav", ".wma", ".ape",
 ];
 const CACHE_TTL: Duration = Duration::from_secs(30);
