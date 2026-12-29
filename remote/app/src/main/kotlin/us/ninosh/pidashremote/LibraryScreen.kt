@@ -49,8 +49,11 @@ internal fun LibraryScreen(pi: Pi) {
     var note by remember { mutableStateOf("") }
     var noteOn by remember { mutableStateOf(false) }
     val uploads = pi.uploads
+    // Null follows the folder on show; choosing one in the dialog holds it for the later batches too.
+    var dest by rememberSaveable { mutableStateOf<String?>(null) }
+    var choosing by remember { mutableStateOf(false) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        uploads.start(uris, path.ifEmpty { UPLOAD_FOLDER })
+        uploads.start(uris, uploadTarget(dest, path))
     }
     // A notification is how a batch shows itself in the background; the person is asked once, before choosing, and may say no.
     val context = LocalContext.current
@@ -63,7 +66,7 @@ internal fun LibraryScreen(pi: Pi) {
         } else open()
     }
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
-        if (tree != null) uploads.startFolder(tree, path.ifEmpty { UPLOAD_FOLDER })
+        if (tree != null) uploads.startFolder(tree, uploadTarget(dest, path))
     }
     LaunchedEffect(text) { delay(TYPING_MS); query = text.trim() }
     LaunchedEffect(note, noteOn) { if (noteOn) { delay(2000); noteOn = false } }
@@ -95,6 +98,7 @@ internal fun LibraryScreen(pi: Pi) {
                     }
                 }
             }
+            item { UploadTo(uploadTarget(dest, path), !uploads.active) { choosing = true } }
             item { SearchField(text, { text = it }, { text = it; query = it.trim() }, Modifier.padding(bottom = Space.xs)) }
             item {
                 if (searching) SectionLabel(view?.let { "${it.items.size} found" } ?: "Searching")
@@ -112,6 +116,7 @@ internal fun LibraryScreen(pi: Pi) {
                 }
             }
         }
+        if (choosing) DestinationDialog(pi, dest ?: path, { dest = it }, { choosing = false })
         AnimatedVisibility(
             noteOn, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = Space.s),
             enter = fadeIn() + slideInVertically { -it }, exit = fadeOut() + slideOutVertically { -it },
