@@ -75,7 +75,7 @@ public class UploadTest {
             byte[] song = new byte[600 * 1024];
             for (int i = 0; i < song.length; i++) song[i] = (byte) i;
             long[] last = {0};
-            Reply r = to(server).upload("/native/upload?name=a.mp3&dir=Uploads", () -> new ByteArrayInputStream(song), song.length, b -> last[0] = b);
+            Reply r = to(server).upload("/native/upload?name=a.mp3&dir=Uploads", () -> new ByteArrayInputStream(song), song.length, b -> last[0] = b, () -> false);
             assertTrue(r.error, r.ok());
             assertArrayEquals(song, got.get());
             assertEquals("POST /native/upload?name=a.mp3&dir=Uploads HTTP/1.1", asked.get());
@@ -90,7 +90,7 @@ public class UploadTest {
         AtomicReference<byte[]> got = new AtomicReference<>();
         ServerSocket server = pi(201, "Stored.", got, new AtomicReference<>());
         try {
-            assertTrue(to(server).upload("/native/upload?name=a.mp3", () -> new ByteArrayInputStream(new byte[] {1, 2, 3}), -1, b -> {}).ok());
+            assertTrue(to(server).upload("/native/upload?name=a.mp3", () -> new ByteArrayInputStream(new byte[] {1, 2, 3}), -1, b -> {}, () -> false).ok());
             assertArrayEquals(new byte[] {1, 2, 3}, got.get());
         } finally {
             server.close();
@@ -101,7 +101,7 @@ public class UploadTest {
     public void aFileThePiAlreadyHasIsCountedApartFromAFailure() throws Exception {
         ServerSocket server = pi(409, "Already on the Pi.", new AtomicReference<>(), new AtomicReference<>());
         try {
-            Reply r = to(server).upload("/native/upload?name=a.mp3", () -> new ByteArrayInputStream(new byte[1]), 1, b -> {});
+            Reply r = to(server).upload("/native/upload?name=a.mp3", () -> new ByteArrayInputStream(new byte[1]), 1, b -> {}, () -> false);
             assertEquals(Reply.Kind.REFUSED, r.kind);
             assertEquals(Reply.ALREADY_THERE, r.value);
         } finally {
@@ -113,7 +113,7 @@ public class UploadTest {
     public void aRefusalCarriesThePisWords() throws Exception {
         ServerSocket server = pi(507, "The Pi's disk is full.", new AtomicReference<>(), new AtomicReference<>());
         try {
-            Reply r = to(server).upload("/native/upload?name=a.mp3", () -> new ByteArrayInputStream(new byte[1]), 1, b -> {});
+            Reply r = to(server).upload("/native/upload?name=a.mp3", () -> new ByteArrayInputStream(new byte[1]), 1, b -> {}, () -> false);
             assertEquals(Reply.Kind.REFUSED, r.kind);
             assertEquals("The Pi's disk is full.", r.error);
         } finally {
@@ -125,7 +125,23 @@ public class UploadTest {
     public void aFileThePhoneCannotReadIsRefusedWithoutAskingThePi() {
         Reply r = new PiApi("http://127.0.0.1:1", null).upload("/native/upload?name=a.mp3", () -> {
             throw new FileNotFoundException();
-        }, 1, b -> {});
+        }, 1, b -> {}, () -> false);
         assertEquals(Reply.Kind.REFUSED, r.kind);
+    }
+
+    @Test
+    public void aCancelledUploadStopsSendingAndIsNotAFailureOfThePi() throws Exception {
+        ServerSocket server = pi(201, "Stored.", new AtomicReference<>(), new AtomicReference<>());
+        try {
+            boolean[] stop = {false};
+            long[] sent = {0};
+            Reply r = to(server).upload("/native/upload?name=a.mp3", () -> new ByteArrayInputStream(new byte[4 * 1024 * 1024]), 4 * 1024 * 1024,
+                b -> { sent[0] = b; stop[0] = true; }, () -> stop[0]);
+            assertEquals(Reply.Kind.REFUSED, r.kind);
+            assertEquals("Cancelled.", r.error);
+            assertTrue(sent[0] < 4 * 1024 * 1024);
+        } finally {
+            server.close();
+        }
     }
 }

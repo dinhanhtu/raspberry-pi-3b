@@ -55,11 +55,11 @@ final class Remote {
     }
 
     /** One file, sent as the raw body. `progress` and `done` are called on the main thread. */
-    void upload(String path, PiApi.Source source, long length, PiApi.Progress progress, Done done) {
+    void upload(String path, PiApi.Source source, long length, PiApi.Progress progress, java.util.function.BooleanSupplier cancelled, Done done) {
         PiApi.Progress onMain = bytes -> main.post(() -> {
             if (!dead) progress.sent(bytes);
         });
-        submit(UPLOADS, () -> api.upload(path, source, length, onMain), done);
+        submit(UPLOADS, () -> api.upload(path, source, length, onMain, cancelled), done);
     }
 
     /** After this, no answer reaches its caller: the connection it belonged to is replaced. */

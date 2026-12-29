@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -25,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,11 +41,12 @@ internal const val UPLOAD_FOLDER = "Uploads"
 internal class Picked(val uri: Uri, val name: String, val size: Long, val dir: String = "")
 
 /** What a batch came to, in the words of the pill that shows it. */
-internal fun uploadSummary(stored: Int, already: Int, failed: Int, folder: String): String {
+internal fun uploadSummary(stored: Int, already: Int, failed: Int, folder: String, cancelled: Boolean = false): String {
     val parts = mutableListOf<String>()
     if (stored > 0) parts += "Added $stored ${if (stored == 1) "song" else "songs"} to $folder"
     if (already > 0) parts += "$already already there"
     if (failed > 0) parts += "$failed failed"
+    if (cancelled) parts += if (parts.isEmpty()) "Cancelled" else "cancelled"
     return parts.joinToString(", ").ifEmpty { "Nothing uploaded" }
 }
 
@@ -68,6 +71,16 @@ internal class Uploads(private val pi: Pi, private val context: Context) {
     private var stored = 0
     private var already = 0
     private var failed = 0
+    @Volatile private var cancelled = false
+    private var reading = false
+    /** Tells a folder read that finishes late whether its batch is still the one wanted. */
+    private var run = 0
+
+    /** Stops the batch: the file in flight is dropped (the Pi discards the part) and the rest are not started. */
+    fun cancel() {
+        cancelled = true
+        if (reading) { reading = false; run++; active = false; line = uploadSummary(0, 0, 0, "", true) }
+    }
 
     fun start(uris: List<Uri>, folder: String) {
         if (uris.isEmpty() || !begin("")) return
@@ -77,9 +90,13 @@ internal class Uploads(private val pi: Pi, private val context: Context) {
     /** A whole folder: it goes in as a folder of the same name under `folder`, its sub-folders kept. */
     fun startFolder(tree: Uri, folder: String) {
         if (!begin("Reading the folder")) return
+        reading = true
+        val mine = run
         Thread {
             val found = try { walk(context, tree) } catch (e: RuntimeException) { null }
             Handler(Looper.getMainLooper()).post {
+                if (run != mine) return@post
+                reading = false
                 val target = joinFolder(folder, found?.name.orEmpty())
                 if (found == null || found.items.isEmpty()) {
                     active = false
@@ -92,6 +109,8 @@ internal class Uploads(private val pi: Pi, private val context: Context) {
     private fun begin(reading: String): Boolean {
         if (active) return false
         stored = 0; already = 0; failed = 0
+        cancelled = false
+        run++
         active = true
         visible = true
         fraction = 0f
@@ -107,7 +126,8 @@ internal class Uploads(private val pi: Pi, private val context: Context) {
         val path = "/native/upload?name=" + Form.encode(item.name) + "&dir=" + Form.encode(joinFolder(folder, item.dir))
         val open = PiApi.Source { context.contentResolver.openInputStream(item.uri) ?: throw FileNotFoundException() }
         val progress = PiApi.Progress { if (item.size > 0) fraction = (it.toFloat() / item.size).coerceIn(0f, 1f) }
-        pi.remote.upload(path, open, item.size, progress) { reply ->
+        pi.remote.upload(path, open, item.size, progress, { cancelled }) { reply ->
+            if (cancelled && !reply.ok()) return@upload finish(folder)
             when {
                 reply.ok() -> stored++
                 reply.value == Reply.ALREADY_THERE -> already++
@@ -119,7 +139,7 @@ internal class Uploads(private val pi: Pi, private val context: Context) {
 
     private fun finish(folder: String) {
         active = false
-        line = uploadSummary(stored, already, failed, folder)
+        line = uploadSummary(stored, already, failed, folder, cancelled)
         if (stored > 0) pi.later()
     }
 
@@ -146,7 +166,10 @@ internal fun UploadStrip(uploads: Uploads, modifier: Modifier = Modifier) {
     AnimatedVisibility(uploads.visible, modifier, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
         Column(Modifier.padding(bottom = Space.s)) {
             Column(Modifier.fillMaxWidth().glass(tint, Radii.m).padding(Space.m), verticalArrangement = Arrangement.spacedBy(Space.s)) {
-                Text(uploads.line, style = Type.small, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(uploads.line, Modifier.weight(1f), style = Type.small, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (uploads.active) RoundButton(Glyph.Close, "Cancel the upload", uploads::cancel, circle = 28.dp)
+                }
                 if (uploads.active) {
                     Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)).background(tint.copy(alpha = 0.2f))) {
                         Box(Modifier.fillMaxWidth(uploads.fraction).height(6.dp).background(tint, RoundedCornerShape(50)))

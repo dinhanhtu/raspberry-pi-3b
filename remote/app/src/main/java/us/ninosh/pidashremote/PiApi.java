@@ -47,8 +47,11 @@ final class PiApi {
         return run(path, Form.body(pairs), false);
     }
 
+    /** `cancelled` is polled between chunks: when it turns true the connection is dropped and the Pi discards the part. */
+    private static final class Cancelled extends IOException {}
+
     /** One file as the raw body, streamed: `length` is its size, or -1 when the phone does not know it. */
-    Reply upload(String path, Source source, long length, Progress progress) {
+    Reply upload(String path, Source source, long length, Progress progress, java.util.function.BooleanSupplier cancelled) {
         HttpURLConnection conn = null;
         try (InputStream in = source.open()) {
             conn = connect(path, UPLOAD_ANSWER_MS);
@@ -63,6 +66,7 @@ final class PiApi {
                 long reported = 0;
                 int n;
                 while ((n = in.read(chunk)) > 0) {
+                    if (cancelled.getAsBoolean()) throw new Cancelled();
                     out.write(chunk, 0, n);
                     sent += n;
                     if (sent - reported >= PROGRESS_STEP) {
@@ -74,6 +78,8 @@ final class PiApi {
             int status = conn.getResponseCode();
             InputStream answer = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
             return Reply.upload(status, answer == null ? "" : new String(read(answer), StandardCharsets.UTF_8));
+        } catch (Cancelled e) {
+            return Reply.refused("Cancelled.");
         } catch (java.io.FileNotFoundException e) {
             return Reply.refused("The phone could not read that file.");
         } catch (IOException e) {
