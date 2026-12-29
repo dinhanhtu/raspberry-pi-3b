@@ -30,6 +30,7 @@ internal fun SpeakersScreen(pi: Pi) {
         if (m.tone.installed) SoundCard(pi, m.tone, next())
         WiredCard(pi, m, next())
         for (s in m.sinks) key(s.label) { SinkCard(pi, m, s, next()) }
+        PowerSwitchCard(pi, next())
     }
 }
 

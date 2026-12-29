@@ -29,6 +29,7 @@ pub mod player;
 pub mod queue;
 pub mod reply;
 pub mod rules;
+pub mod sleep;
 pub mod system;
 pub mod wifi;
 
@@ -73,6 +74,12 @@ pub fn routes() -> Router<FullstackState> {
         .route("/act/calibrate/cancel", post(calibrate::cancel))
         .route("/act/library/rescan", post(library::rescan))
         .route("/act/system/reboot", post(system::reboot))
+        .route("/act/sleep/start", post(sleep::start))
+        .route("/act/sleep/cancel", post(sleep::cancel))
+        .route("/act/switch/set", post(sleep::set))
+        .route("/act/switch/add", post(sleep::add))
+        .route("/act/switch/remove", post(sleep::remove))
+        .route("/act/switch/scan", post(sleep::scan))
         .route("/act/wifi/scan", post(wifi::scan))
         .route("/act/wifi/connect", post(wifi::connect))
         .route("/act/wifi/disconnect", post(wifi::disconnect))

@@ -86,6 +86,8 @@ internal fun PlayerScreen(pi: Pi, player: Player?) {
                 )
             }
         }
+        Spacer(Modifier.height(Space.l))
+        SleepTimerRow(pi, glow)
     }
 }
 
