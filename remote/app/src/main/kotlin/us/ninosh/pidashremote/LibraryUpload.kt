@@ -93,6 +93,7 @@ internal class Uploads(private val pi: Pi, private val context: Context) {
         run++
         active = true
         visible = true
+        askToRunInBackground(context)
         UploadService.start(context) { Handler(Looper.getMainLooper()).post { cancel() } }
         fraction = 0f
         line = reading

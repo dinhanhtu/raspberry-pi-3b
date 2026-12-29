@@ -7,6 +7,11 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** The Pi's routes, synchronously. Call it from a background thread. */
 final class PiApi {
@@ -14,6 +19,18 @@ final class PiApi {
     /** After the last byte the Pi still flushes the file to its SD card before it answers. */
     private static final int UPLOAD_ANSWER_MS = 120000;
     private static final int PROGRESS_STEP = 256 * 1024;
+    /** No byte accepted for this long and the upload is dropped for a retry. */
+    private static final long STALL_MS = 30000;
+    private static final ScheduledExecutorService WATCH = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "pidash-stall");
+        t.setDaemon(true);
+        return t;
+    });
+
+    /** Monotonic milliseconds; unlike SystemClock it also runs in the unit tests. */
+    private static long now() {
+        return System.nanoTime() / 1_000_000;
+    }
 
     /** The bytes of one file; opened when the upload starts, so a file that went away is a refusal, not a crash. */
     interface Source {
@@ -66,8 +83,15 @@ final class PiApi {
     /** One file as the raw body, streamed: `length` is its size, or -1 when the phone does not know it. */
     Reply upload(String path, Source source, long length, Progress progress, java.util.function.BooleanSupplier cancelled) {
         HttpURLConnection conn = null;
+        ScheduledFuture<?> watch = null;
+        AtomicBoolean stalled = new AtomicBoolean();
+        Stall stall = new Stall(STALL_MS, now());
         try (InputStream in = source.open()) {
             conn = connect(path, UPLOAD_ANSWER_MS);
+            HttpURLConnection watched = conn;
+            watch = WATCH.scheduleWithFixedDelay(() -> {
+                if (stall.stuck(now()) && stalled.compareAndSet(false, true)) watched.disconnect();
+            }, 5, 5, TimeUnit.SECONDS);
             conn.setRequestMethod("POST");
             conn.setDoOutput(true);
             conn.setRequestProperty("Content-Type", "application/octet-stream");
@@ -81,6 +105,7 @@ final class PiApi {
                 while ((n = in.read(chunk)) > 0) {
                     if (cancelled.getAsBoolean()) throw new Cancelled();
                     out.write(chunk, 0, n);
+                    stall.moved(now());
                     sent += n;
                     if (sent - reported >= PROGRESS_STEP) {
                         reported = sent;
@@ -88,6 +113,8 @@ final class PiApi {
                     }
                 }
             }
+            // The Pi now flushes to its SD card, which is slow on purpose and answers within UPLOAD_ANSWER_MS.
+            watch.cancel(false);
             int status = conn.getResponseCode();
             InputStream answer = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
             return Reply.upload(status, answer == null ? "" : new String(read(answer), StandardCharsets.UTF_8));
@@ -96,8 +123,10 @@ final class PiApi {
         } catch (java.io.FileNotFoundException e) {
             return Reply.refused("The phone could not read that file.");
         } catch (IOException e) {
+            if (stalled.get()) return Reply.offline("Cannot reach the Pi: nothing moved for " + STALL_MS / 1000 + " s.");
             return Reply.offline("Cannot reach the Pi: " + Net.describe(e) + ".");
         } finally {
+            if (watch != null) watch.cancel(false);
             if (conn != null) conn.disconnect();
         }
     }
