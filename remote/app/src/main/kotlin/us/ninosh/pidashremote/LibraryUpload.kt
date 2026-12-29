@@ -30,8 +30,8 @@ internal fun uploadSummary(stored: Int, already: Int, failed: Int, folder: Strin
 
 /**
  * Sends the songs a person picked, one after another, into one folder of the Pi's library. It belongs to the app, not
- * to the Library screen, so the progress stays in view while the person looks elsewhere. A Pi that cannot be reached
- * ends the batch early rather than failing every file.
+ * to the Library screen, so the progress stays in view while the person looks elsewhere. A file the Pi could not be
+ * reached for is sent again from its start (the Pi dropped the part); once the tries run out the batch ends early.
  */
 internal class Uploads(private val pi: Pi, private val context: Context) {
     var active by mutableStateOf(false)
@@ -59,10 +59,14 @@ internal class Uploads(private val pi: Pi, private val context: Context) {
     private var reading = false
     /** Tells a folder read that finishes late whether its batch is still the one wanted. */
     private var run = 0
+    private val main = Handler(Looper.getMainLooper())
+    private var waiting: Runnable? = null
+    private var abandon: () -> Unit = {}
 
     /** Stops the batch: the file in flight is dropped (the Pi discards the part) and the rest are not started. */
     fun cancel() {
         cancelled = true
+        waiting?.let { main.removeCallbacks(it); waiting = null; abandon() }
         if (reading) { reading = false; run++; settle(uploadSummary(0, 0, 0, "", true)) }
     }
 
@@ -111,7 +115,7 @@ internal class Uploads(private val pi: Pi, private val context: Context) {
         return true
     }
 
-    private fun send(items: List<Picked>, i: Int, folder: String) {
+    private fun send(items: List<Picked>, i: Int, folder: String, attempt: Int = 0) {
         if (i == items.size) return finish(folder)
         val item = items[i]
         line = "Uploading ${i + 1} of ${items.size}: ${item.name}"
@@ -121,6 +125,7 @@ internal class Uploads(private val pi: Pi, private val context: Context) {
         val progress = PiApi.Progress { progressed(item, it) }
         pi.remote.upload(path, open, item.size, progress, { cancelled }) { reply ->
             if (cancelled && !reply.ok()) return@upload finish(folder)
+            if (reply.kind == Reply.Kind.OFFLINE) retryWaitMs(attempt)?.let { return@upload retry(items, i, folder, attempt, it) }
             if (item.size > 0) doneBytes += item.size
             when {
                 reply.ok() -> stored++
@@ -129,6 +134,18 @@ internal class Uploads(private val pi: Pi, private val context: Context) {
             }
             if (reply.kind == Reply.Kind.OFFLINE) finish(folder) else send(items, i + 1, folder)
         }
+    }
+
+    private fun retry(items: List<Picked>, i: Int, folder: String, attempt: Int, waitMs: Long) {
+        line = retryLine(attempt, items[i].name)
+        detail = ""
+        rate = Rate()
+        fraction = if (total > 0) doneBytes.toFloat() / total else 0f
+        UploadService.update(context, line, detail, fraction)
+        val next = Runnable { waiting = null; send(items, i, folder, attempt + 1) }
+        waiting = next
+        abandon = { finish(folder) }
+        main.postDelayed(next, waitMs)
     }
 
     private fun progressed(item: Picked, sent: Long) {
