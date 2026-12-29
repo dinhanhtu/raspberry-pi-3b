@@ -48,6 +48,9 @@ internal fun LibraryScreen(pi: Pi) {
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         uploads.start(uris, path.ifEmpty { UPLOAD_FOLDER })
     }
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null) uploads.startFolder(tree, path.ifEmpty { UPLOAD_FOLDER })
+    }
     LaunchedEffect(text) { delay(TYPING_MS); query = text.trim() }
     LaunchedEffect(note, noteOn) { if (noteOn) { delay(2000); noteOn = false } }
 
@@ -72,7 +75,10 @@ internal fun LibraryScreen(pi: Pi) {
             item {
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     ScreenTitle("Library", Modifier.weight(1f))
-                    RoundButton(Glyph.Upload, "Upload songs from the phone", { pick.launch(UPLOAD_KINDS) }, enabled = !uploads.active)
+                    Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                        RoundButton(Glyph.Folder, "Upload a folder from the phone", { pickFolder.launch(null) }, enabled = !uploads.active)
+                        RoundButton(Glyph.Upload, "Upload songs from the phone", { pick.launch(UPLOAD_KINDS) }, enabled = !uploads.active)
+                    }
                 }
             }
             item { SearchField(text, { text = it }, { text = it; query = it.trim() }, Modifier.padding(bottom = Space.xs)) }

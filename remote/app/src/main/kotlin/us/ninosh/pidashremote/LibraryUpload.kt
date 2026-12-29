@@ -2,6 +2,8 @@ package us.ninosh.pidashremote
 
 import android.content.Context
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.provider.OpenableColumns
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -33,7 +35,8 @@ import kotlinx.coroutines.delay
 /** Where songs go when the library is open at its top, so a phone does not scatter files among the Pi's own folders. */
 internal const val UPLOAD_FOLDER = "Uploads"
 
-internal class Picked(val uri: Uri, val name: String, val size: Long)
+/** One song to send; `dir` is the folder under the upload's target that it belongs in. */
+internal class Picked(val uri: Uri, val name: String, val size: Long, val dir: String = "")
 
 /** What a batch came to, in the words of the pill that shows it. */
 internal fun uploadSummary(stored: Int, already: Int, failed: Int, folder: String): String {
@@ -67,11 +70,33 @@ internal class Uploads(private val pi: Pi, private val context: Context) {
     private var failed = 0
 
     fun start(uris: List<Uri>, folder: String) {
-        if (active || uris.isEmpty()) return
+        if (uris.isEmpty() || !begin("")) return
+        send(uris.map { describe(it) }, 0, folder)
+    }
+
+    /** A whole folder: it goes in as a folder of the same name under `folder`, its sub-folders kept. */
+    fun startFolder(tree: Uri, folder: String) {
+        if (!begin("Reading the folder")) return
+        Thread {
+            val found = try { walk(context, tree) } catch (e: RuntimeException) { null }
+            Handler(Looper.getMainLooper()).post {
+                val target = joinFolder(folder, found?.name.orEmpty())
+                if (found == null || found.items.isEmpty()) {
+                    active = false
+                    line = if (found == null) "The phone could not read that folder" else "No music files in ${found.name}"
+                } else send(found.items, 0, target)
+            }
+        }.start()
+    }
+
+    private fun begin(reading: String): Boolean {
+        if (active) return false
         stored = 0; already = 0; failed = 0
         active = true
         visible = true
-        send(uris.map { describe(it) }, 0, folder)
+        fraction = 0f
+        line = reading
+        return true
     }
 
     private fun send(items: List<Picked>, i: Int, folder: String) {
@@ -79,7 +104,7 @@ internal class Uploads(private val pi: Pi, private val context: Context) {
         val item = items[i]
         line = "Uploading ${i + 1} of ${items.size}: ${item.name}"
         fraction = 0f
-        val path = "/native/upload?name=" + Form.encode(item.name) + "&dir=" + Form.encode(folder)
+        val path = "/native/upload?name=" + Form.encode(item.name) + "&dir=" + Form.encode(joinFolder(folder, item.dir))
         val open = PiApi.Source { context.contentResolver.openInputStream(item.uri) ?: throw FileNotFoundException() }
         val progress = PiApi.Progress { if (item.size > 0) fraction = (it.toFloat() / item.size).coerceIn(0f, 1f) }
         pi.remote.upload(path, open, item.size, progress) { reply ->
