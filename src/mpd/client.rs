@@ -256,7 +256,7 @@ pub fn queue_from(pairs: &[(String, String)]) -> Vec<QueueEntry> {
 /// Normalise a database path. MPD would reject a `..` itself; rejecting it here
 /// keeps it out of the log and the error legible.
 pub fn clean_path(path: &str) -> Result<String, MpdError> {
-    let trimmed = path.trim().trim_matches('/');
+    let trimmed = path.trim_matches('/');
     if trimmed.split('/').any(|part| part == "..") {
         return Err(MpdError(format!("invalid path: {trimmed:?}")));
     }
@@ -460,7 +460,9 @@ mod tests {
 
     #[test]
     fn path_cleaning_rejects_escapes() {
-        assert_eq!(clean_path(" Rock/Old/ ").unwrap(), "Rock/Old");
+        assert_eq!(clean_path("/Rock/Old/").unwrap(), "Rock/Old");
+        // A folder name may end in a space; MPD matches it exactly.
+        assert_eq!(clean_path("Uploads/Sua ").unwrap(), "Uploads/Sua ");
         assert_eq!(clean_path("/").unwrap(), "");
         assert!(clean_path("Rock/../etc").is_err());
     }
