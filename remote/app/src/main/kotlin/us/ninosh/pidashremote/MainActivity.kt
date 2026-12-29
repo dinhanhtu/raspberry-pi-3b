@@ -98,7 +98,7 @@ class MainActivity : ComponentActivity() {
             prefs.clearLogin()
             screen = Screen.Login(origin, "The Pi did not accept that user or password.")
         }
-        screen = Screen.Running(Pi(remote))
+        screen = Screen.Running(Pi(remote, this))
     }
 
     /** Offline means the address may have changed, so look for the Pi again; anything else just reads again. */

@@ -3,6 +3,11 @@ package us.ninosh.pidashremote
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -22,6 +28,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.io.FileNotFoundException
+import kotlinx.coroutines.delay
 
 /** Where songs go when the library is open at its top, so a phone does not scatter files among the Pi's own folders. */
 internal const val UPLOAD_FOLDER = "Uploads"
@@ -38,12 +45,17 @@ internal fun uploadSummary(stored: Int, already: Int, failed: Int, folder: Strin
 }
 
 /**
- * Sends the songs a person picked, one after another, into one folder of the Pi's library. `onDone` gets the summary
- * once the last one is answered; a Pi that cannot be reached ends the batch early rather than failing every file.
+ * Sends the songs a person picked, one after another, into one folder of the Pi's library. It belongs to the app, not
+ * to the Library screen, so the progress stays in view while the person looks elsewhere. A Pi that cannot be reached
+ * ends the batch early rather than failing every file.
  */
-internal class Uploads(private val pi: Pi, private val context: Context, private val onDone: (String) -> Unit) {
+internal class Uploads(private val pi: Pi, private val context: Context) {
     var active by mutableStateOf(false)
         private set
+    /** Shows the strip: while sending, and for a few seconds after with what the batch came to. */
+    var visible by mutableStateOf(false)
+        private set
+    /** The file being sent, then the summary. */
     var line by mutableStateOf("")
         private set
     /** 0..1 of the file being sent. */
@@ -58,6 +70,7 @@ internal class Uploads(private val pi: Pi, private val context: Context, private
         if (active || uris.isEmpty()) return
         stored = 0; already = 0; failed = 0
         active = true
+        visible = true
         send(uris.map { describe(it) }, 0, folder)
     }
 
@@ -81,9 +94,11 @@ internal class Uploads(private val pi: Pi, private val context: Context, private
 
     private fun finish(folder: String) {
         active = false
+        line = uploadSummary(stored, already, failed, folder)
         if (stored > 0) pi.later()
-        onDone(uploadSummary(stored, already, failed, folder))
     }
+
+    fun clear() { visible = false }
 
     private fun describe(uri: Uri): Picked {
         var name: String? = null
@@ -98,14 +113,23 @@ internal class Uploads(private val pi: Pi, private val context: Context, private
     }
 }
 
-/** Which file is going and how far along it is. */
+/** Which file is going and how far along it is; then what the batch came to, for a few seconds. */
 @Composable
 internal fun UploadStrip(uploads: Uploads, modifier: Modifier = Modifier) {
     val tint = LocalTint.current
-    Column(modifier.fillMaxWidth().glass(tint, Radii.m).padding(Space.m), verticalArrangement = Arrangement.spacedBy(Space.s)) {
-        Text(uploads.line, style = Type.small, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)).background(tint.copy(alpha = 0.2f))) {
-            Box(Modifier.fillMaxWidth(uploads.fraction).height(6.dp).background(tint, RoundedCornerShape(50)))
+    LaunchedEffect(uploads.visible, uploads.active) { if (uploads.visible && !uploads.active) { delay(SUMMARY_MS); uploads.clear() } }
+    AnimatedVisibility(uploads.visible, modifier, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+        Column(Modifier.padding(bottom = Space.s)) {
+            Column(Modifier.fillMaxWidth().glass(tint, Radii.m).padding(Space.m), verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                Text(uploads.line, style = Type.small, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (uploads.active) {
+                    Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)).background(tint.copy(alpha = 0.2f))) {
+                        Box(Modifier.fillMaxWidth(uploads.fraction).height(6.dp).background(tint, RoundedCornerShape(50)))
+                    }
+                }
+            }
         }
     }
 }
+
+private const val SUMMARY_MS = 5000L

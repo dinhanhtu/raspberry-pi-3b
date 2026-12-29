@@ -27,7 +27,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.delay
 
 /** How long typing may pause before the search is asked; the old screen used the same. */
@@ -39,14 +38,13 @@ private val UPLOAD_KINDS = arrayOf("audio/*", "application/ogg")
 /** The music library: search, or walk the folders, and add a folder or a song to the queue or play it now. */
 @Composable
 internal fun LibraryScreen(pi: Pi) {
-    val context = LocalContext.current
     var path by rememberSaveable { mutableStateOf("") }
     var text by rememberSaveable { mutableStateOf("") }
     var query by rememberSaveable { mutableStateOf("") }
     // The words stay while the pill slides away, so they are kept apart from whether it shows.
     var note by remember { mutableStateOf("") }
     var noteOn by remember { mutableStateOf(false) }
-    val uploads = remember(pi) { Uploads(pi, context) { note = it; noteOn = true } }
+    val uploads = pi.uploads
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         uploads.start(uris, path.ifEmpty { UPLOAD_FOLDER })
     }
@@ -77,7 +75,6 @@ internal fun LibraryScreen(pi: Pi) {
                     RoundButton(Glyph.Upload, "Upload songs from the phone", { pick.launch(UPLOAD_KINDS) }, enabled = !uploads.active)
                 }
             }
-            if (uploads.active) item { UploadStrip(uploads) }
             item { SearchField(text, { text = it }, { text = it; query = it.trim() }, Modifier.padding(bottom = Space.xs)) }
             item {
                 if (searching) SectionLabel(view?.let { "${it.items.size} found" } ?: "Searching")

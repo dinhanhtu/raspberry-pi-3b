@@ -19,7 +19,9 @@ import kotlinx.coroutines.delay
  * The connection to one Pi, as state the screens read: what went wrong last, the music's loudness (the aurora
  * swells with it), and the helpers every screen uses to read and write.
  */
-internal class Pi(val remote: Remote) {
+internal class Pi(val remote: Remote, context: android.content.Context) {
+    /** Songs on their way to the Pi; kept here so a batch outlives the screen it was started from. */
+    val uploads = Uploads(this, context.applicationContext)
     /** The last failed answer, shown in the banner; null when the link is fine. */
     var problem by mutableStateOf<Reply?>(null)
         private set

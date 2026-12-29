@@ -75,6 +75,7 @@ internal fun App(pi: Pi, onRetry: () -> Unit) {
                     MiniPlayer(pi, track, { tab = 0 })
                     Spacer(Modifier.height(Space.s))
                 }
+                UploadStrip(pi.uploads)
                 MeterStrip(pi, meter)
                 Dock(tab, { tab = it })
             }
