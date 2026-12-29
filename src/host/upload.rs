@@ -3,6 +3,7 @@
 // a path: nothing leaves the music folder and nothing but audio is stored.
 
 use std::io;
+use std::os::unix::fs::{MetadataExt, chown};
 use std::path::{Component, Path, PathBuf};
 
 use tokio::fs::{self, File};
@@ -66,10 +67,26 @@ pub struct Partial {
     done: bool,
 }
 
+/// Creates the missing folders from `music` down to `folder`, each owned like
+/// `music`: the service runs as root, and root-owned files in a user's library
+/// could not be renamed or deleted over Samba.
+async fn make_folders(music: &Path, folder: &Path) -> io::Result<()> {
+    let owner = fs::metadata(music).await?;
+    let mut path = music.to_path_buf();
+    for part in folder.strip_prefix(music).unwrap_or(folder).components() {
+        path.push(part);
+        if !fs::try_exists(&path).await? {
+            fs::create_dir(&path).await?;
+            let _ = chown(&path, Some(owner.uid()), Some(owner.gid()));
+        }
+    }
+    Ok(())
+}
+
 impl Partial {
-    pub async fn create(dest: PathBuf) -> Result<Partial, Failure> {
+    pub async fn create(music: &Path, dest: PathBuf) -> Result<Partial, Failure> {
         let folder = dest.parent().unwrap_or(Path::new("."));
-        fs::create_dir_all(folder).await?;
+        make_folders(music, folder).await?;
         if fs::try_exists(&dest).await? {
             return Err(Failure::Exists);
         }
@@ -77,6 +94,8 @@ impl Partial {
         // A dot name: mpd and minidlna skip it while it grows.
         let part = folder.join(format!(".{name}.part"));
         let file = File::create(&part).await?;
+        let owner = fs::metadata(music).await?;
+        let _ = chown(&part, Some(owner.uid()), Some(owner.gid()));
         Ok(Partial {
             file,
             part,
@@ -136,6 +155,7 @@ mod tests {
     fn scratch(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("pi-upload-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch");
         dir
     }
 
@@ -143,19 +163,22 @@ mod tests {
     async fn a_file_appears_whole_or_not_at_all() {
         let dir = scratch("whole");
         let dest = dir.join("A/one.mp3");
-        let mut kept = Partial::create(dest.clone()).await.expect("created");
+        let mut kept = Partial::create(&dir, dest.clone()).await.expect("created");
         kept.write(b"abc").await.expect("written");
         assert!(!dest.exists(), "visible before it is finished");
         kept.finish().await.expect("finished");
         assert_eq!(std::fs::read(&dest).expect("stored"), b"abc");
 
         let gone = dir.join("A/two.mp3");
-        let mut lost = Partial::create(gone.clone()).await.expect("created");
+        let mut lost = Partial::create(&dir, gone.clone()).await.expect("created");
         lost.write(b"ab").await.expect("written");
         drop(lost);
         let left: Vec<_> = std::fs::read_dir(dir.join("A")).expect("dir").collect();
         assert_eq!(left.len(), 1, "an abandoned upload left {left:?}");
-        assert!(matches!(Partial::create(dest).await, Err(Failure::Exists)));
+        assert!(matches!(
+            Partial::create(&dir, dest).await,
+            Err(Failure::Exists)
+        ));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

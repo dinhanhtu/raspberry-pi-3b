@@ -49,7 +49,7 @@ async fn upload(Query(params): Query<Params>, mut body: Body) -> Response {
 
 async fn store(cfg: &Config, params: &Params, body: &mut Body) -> Result<(), Failure> {
     let dest = upload::destination(&cfg.music_dir, &params.dir, &params.name)?;
-    let mut part = Partial::create(dest).await?;
+    let mut part = Partial::create(&cfg.music_dir, dest).await?;
     while let Some(frame) = body.frame().await {
         let frame = frame.map_err(|_| io::Error::other("The upload was cut off."))?;
         if let Some(data) = frame.data_ref() {
