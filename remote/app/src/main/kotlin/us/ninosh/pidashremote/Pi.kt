@@ -53,7 +53,8 @@ internal class Pi(val remote: Remote) {
         remote.writeSlow(path, { check(it); done(); later() }, *pairs)
     }
 
-    private fun later() {
+    /** Reads everything again shortly: for a change that did not go through `send`. */
+    fun later() {
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ nudge++ }, 800)
     }
 }

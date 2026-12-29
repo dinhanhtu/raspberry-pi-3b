@@ -7,6 +7,9 @@ import org.json.JSONObject;
 final class Reply {
     enum Kind { OK, UNAUTHORIZED, OFFLINE, REFUSED, SERVER }
 
+    /** The {@code value} of an upload refused because the Pi already has the file. */
+    static final Integer ALREADY_THERE = 409;
+
     final Kind kind;
     /** The envelope's {@code value} (JSONObject or JSONArray) for a read, or the image bytes for the cover. */
     final Object value;
@@ -57,6 +60,22 @@ final class Reply {
         if (status != 204) return server(status);
         String err = Form.query(location, "err");
         return err == null ? new Reply(Kind.OK, null, null) : new Reply(Kind.REFUSED, null, err);
+    }
+
+    static Reply refused(String why) {
+        return new Reply(Kind.REFUSED, null, why);
+    }
+
+    /**
+     * An upload: 201 stored. A 409 (the file is already there) is a refusal that carries its status as the value, so
+     * a batch can count it apart from real failures; every other refusal carries the Pi's words.
+     */
+    static Reply upload(int status, String words) {
+        if (status == 401) return unauthorized();
+        if (status == 201) return new Reply(Kind.OK, null, null);
+        if (status == 409) return new Reply(Kind.REFUSED, ALREADY_THERE, words);
+        if (status == 400 || status == 507) return refused(words.isEmpty() ? "The Pi did not take the file." : words);
+        return server(status);
     }
 
     static Reply image(int status, byte[] data) {

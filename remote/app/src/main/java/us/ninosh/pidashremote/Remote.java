@@ -16,6 +16,8 @@ final class Remote {
     }
 
     private static final ExecutorService WRITES = Executors.newSingleThreadExecutor(Remote::daemon);
+    /** Uploads queue behind each other on their own thread: a long one must not hold up a Set or a refresh. */
+    private static final ExecutorService UPLOADS = Executors.newSingleThreadExecutor(Remote::daemon);
     private static final ExecutorService SLOW = Executors.newSingleThreadExecutor(Remote::daemon);
     private static final ExecutorService READS = Executors.newFixedThreadPool(3, Remote::daemon);
 
@@ -50,6 +52,14 @@ final class Remote {
     /** A write that may run for tens of seconds, kept off the thread the quick ones share. */
     void writeSlow(String path, Done done, String... pairs) {
         submit(SLOW, () -> api.post(path, pairs), done);
+    }
+
+    /** One file, sent as the raw body. `progress` and `done` are called on the main thread. */
+    void upload(String path, PiApi.Source source, long length, PiApi.Progress progress, Done done) {
+        PiApi.Progress onMain = bytes -> main.post(() -> {
+            if (!dead) progress.sent(bytes);
+        });
+        submit(UPLOADS, () -> api.upload(path, source, length, onMain), done);
     }
 
     /** After this, no answer reaches its caller: the connection it belonged to is replaced. */

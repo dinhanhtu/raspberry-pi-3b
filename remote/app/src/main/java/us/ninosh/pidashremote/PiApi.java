@@ -11,6 +11,19 @@ import java.nio.charset.StandardCharsets;
 /** The Pi's routes, synchronously. Call it from a background thread. */
 final class PiApi {
     private static final int MAX_BODY = 4 * 1024 * 1024;
+    /** After the last byte the Pi still flushes the file to its SD card before it answers. */
+    private static final int UPLOAD_ANSWER_MS = 120000;
+    private static final int PROGRESS_STEP = 256 * 1024;
+
+    /** The bytes of one file; opened when the upload starts, so a file that went away is a refusal, not a crash. */
+    interface Source {
+        InputStream open() throws IOException;
+    }
+
+    /** Bytes sent so far, called from the uploading thread. */
+    interface Progress {
+        void sent(long bytes);
+    }
 
     private final String origin;
     private final String authorization;
@@ -34,15 +47,56 @@ final class PiApi {
         return run(path, Form.body(pairs), false);
     }
 
+    /** One file as the raw body, streamed: `length` is its size, or -1 when the phone does not know it. */
+    Reply upload(String path, Source source, long length, Progress progress) {
+        HttpURLConnection conn = null;
+        try (InputStream in = source.open()) {
+            conn = connect(path, UPLOAD_ANSWER_MS);
+            conn.setRequestMethod("POST");
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/octet-stream");
+            if (length >= 0) conn.setFixedLengthStreamingMode(length);
+            else conn.setChunkedStreamingMode(0);
+            try (OutputStream out = conn.getOutputStream()) {
+                byte[] chunk = new byte[16 * 1024];
+                long sent = 0;
+                long reported = 0;
+                int n;
+                while ((n = in.read(chunk)) > 0) {
+                    out.write(chunk, 0, n);
+                    sent += n;
+                    if (sent - reported >= PROGRESS_STEP) {
+                        reported = sent;
+                        progress.sent(sent);
+                    }
+                }
+            }
+            int status = conn.getResponseCode();
+            InputStream answer = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
+            return Reply.upload(status, answer == null ? "" : new String(read(answer), StandardCharsets.UTF_8));
+        } catch (java.io.FileNotFoundException e) {
+            return Reply.refused("The phone could not read that file.");
+        } catch (IOException e) {
+            return Reply.offline("Cannot reach the Pi: " + Net.describe(e) + ".");
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private HttpURLConnection connect(String path, int readTimeoutMs) throws IOException {
+        HttpURLConnection conn = (HttpURLConnection) new URL(origin + path).openConnection();
+        conn.setConnectTimeout(5000);
+        conn.setReadTimeout(readTimeoutMs);
+        conn.setInstanceFollowRedirects(false);
+        if (authorization != null) conn.setRequestProperty("Authorization", authorization);
+        return conn;
+    }
+
     private Reply run(String path, String form, boolean image) {
         HttpURLConnection conn = null;
         try {
-            conn = (HttpURLConnection) new URL(origin + path).openConnection();
-            conn.setConnectTimeout(5000);
             // A write can run as long as joining a network does (35 s on the Pi); a read never should.
-            conn.setReadTimeout(form == null ? 10000 : 45000);
-            conn.setInstanceFollowRedirects(false);
-            if (authorization != null) conn.setRequestProperty("Authorization", authorization);
+            conn = connect(path, form == null ? 10000 : 45000);
             if (form != null) {
                 conn.setRequestMethod("POST");
                 conn.setDoOutput(true);
