@@ -54,6 +54,8 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        // The notification of a running upload brings the app back through here; looking for the Pi again would drop the upload.
+        if ((screen as? Screen.Running) != null && override() == null) return
         connect()
     }
 

@@ -1,5 +1,8 @@
 package us.ninosh.pidashremote
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.delay
 
 /** How long typing may pause before the search is asked; the old screen used the same. */
@@ -47,6 +51,16 @@ internal fun LibraryScreen(pi: Pi) {
     val uploads = pi.uploads
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         uploads.start(uris, path.ifEmpty { UPLOAD_FOLDER })
+    }
+    // A notification is how a batch shows itself in the background; the person is asked once, before choosing, and may say no.
+    val context = LocalContext.current
+    var afterAsking by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { afterAsking?.invoke(); afterAsking = null }
+    fun choose(open: () -> Unit) {
+        if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            afterAsking = open
+            askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else open()
     }
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
         if (tree != null) uploads.startFolder(tree, path.ifEmpty { UPLOAD_FOLDER })
@@ -76,8 +90,8 @@ internal fun LibraryScreen(pi: Pi) {
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     ScreenTitle("Library", Modifier.weight(1f))
                     Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                        RoundButton(Glyph.Folder, "Upload a folder from the phone", { pickFolder.launch(null) }, enabled = !uploads.active)
-                        RoundButton(Glyph.Upload, "Upload songs from the phone", { pick.launch(UPLOAD_KINDS) }, enabled = !uploads.active)
+                        RoundButton(Glyph.Folder, "Upload a folder from the phone", { choose { pickFolder.launch(null) } }, enabled = !uploads.active)
+                        RoundButton(Glyph.Upload, "Upload songs from the phone", { choose { pick.launch(UPLOAD_KINDS) } }, enabled = !uploads.active)
                     }
                 }
             }

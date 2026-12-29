@@ -63,7 +63,7 @@ internal class Uploads(private val pi: Pi, private val context: Context) {
     /** Stops the batch: the file in flight is dropped (the Pi discards the part) and the rest are not started. */
     fun cancel() {
         cancelled = true
-        if (reading) { reading = false; run++; active = false; line = uploadSummary(0, 0, 0, "", true) }
+        if (reading) { reading = false; run++; settle(uploadSummary(0, 0, 0, "", true)) }
     }
 
     fun start(uris: List<Uri>, folder: String) {
@@ -85,8 +85,7 @@ internal class Uploads(private val pi: Pi, private val context: Context) {
                 reading = false
                 val target = joinFolder(folder, found?.name.orEmpty())
                 if (found == null || found.items.isEmpty()) {
-                    active = false
-                    line = if (found == null) "The phone could not read that folder" else "No music files in ${found.name}"
+                    settle(if (found == null) "The phone could not read that folder" else "No music files in ${found.name}")
                 } else { plan(found.items); send(found.items, 0, target) }
             }
         }.start()
@@ -106,6 +105,7 @@ internal class Uploads(private val pi: Pi, private val context: Context) {
         run++
         active = true
         visible = true
+        UploadService.start(context) { Handler(Looper.getMainLooper()).post { cancel() } }
         fraction = 0f
         line = reading
         return true
@@ -141,13 +141,20 @@ internal class Uploads(private val pi: Pi, private val context: Context) {
             if (item.size > 0) fraction = (sent.toFloat() / item.size).coerceIn(0f, 1f)
             detail = uploadDetail(rate.perSecond(), -1)
         }
+        UploadService.update(context, line, detail, fraction)
     }
 
     private fun finish(folder: String) {
+        settle(uploadSummary(stored, already, failed, folder, cancelled))
+        if (stored > 0) pi.later()
+    }
+
+    /** The batch is over, one way or another: the strip and the notification both say how. */
+    private fun settle(summary: String) {
         active = false
         detail = ""
-        line = uploadSummary(stored, already, failed, folder, cancelled)
-        if (stored > 0) pi.later()
+        line = summary
+        UploadService.stop(context, summary)
     }
 
     fun clear() { visible = false }
