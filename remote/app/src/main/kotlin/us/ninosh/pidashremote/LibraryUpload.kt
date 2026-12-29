@@ -34,8 +34,11 @@ internal class Uploads(private val pi: Pi, private val context: Context) {
         private set
 
     private var stored = 0
-    private var already = 0
-    private var failed = 0
+    private val there = mutableListOf<String>()
+    private val failures = mutableListOf<Pair<String, String>>()
+    /** Which songs were skipped or failed, kept after the batch until the person closes the strip. */
+    var report by mutableStateOf(UploadReport())
+        private set
     private var total = -1L
     private var doneBytes = 0L
     private var rate = Rate()
@@ -88,7 +91,7 @@ internal class Uploads(private val pi: Pi, private val context: Context) {
 
     private fun begin(reading: String): Boolean {
         if (active) return false
-        stored = 0; already = 0; failed = 0
+        stored = 0; there.clear(); failures.clear(); report = UploadReport()
         cancelled = false
         run++
         active = true
@@ -110,7 +113,7 @@ internal class Uploads(private val pi: Pi, private val context: Context) {
         pi.remote.has(path) { have ->
             when {
                 cancelled -> finish(folder)
-                have.ok() -> { already++; if (item.size > 0) doneBytes += item.size; send(items, i + 1, folder) }
+                have.ok() -> { there += reportName(item); if (item.size > 0) doneBytes += item.size; send(items, i + 1, folder) }
                 else -> transmit(items, i, folder, attempt, path)
             }
         }
@@ -126,10 +129,10 @@ internal class Uploads(private val pi: Pi, private val context: Context) {
             if (item.size > 0) doneBytes += item.size
             when {
                 reply.ok() -> stored++
-                reply.value == Reply.ALREADY_THERE -> already++
-                else -> { failed++; pi.check(reply) }
+                reply.value == Reply.ALREADY_THERE -> there += reportName(item)
+                else -> { failures += reportName(item) to (reply.error ?: "Failed"); pi.check(reply) }
             }
-            if (reply.kind == Reply.Kind.OFFLINE) finish(folder) else send(items, i + 1, folder)
+            if (reply.kind == Reply.Kind.OFFLINE) { failures += items.drop(i + 1).map { reportName(it) to "Not sent" }; finish(folder) } else send(items, i + 1, folder)
         }
     }
 
@@ -159,7 +162,7 @@ internal class Uploads(private val pi: Pi, private val context: Context) {
     }
 
     private fun finish(folder: String) {
-        settle(uploadSummary(stored, already, failed, folder, cancelled))
+        settle(uploadSummary(stored, there.size, failures.size, folder, cancelled))
         if (stored > 0) pi.later()
     }
 
@@ -168,6 +171,7 @@ internal class Uploads(private val pi: Pi, private val context: Context) {
         active = false
         detail = ""
         line = summary
+        report = UploadReport(there.toList(), failures.toList())
         UploadService.stop(context, summary)
     }
 
