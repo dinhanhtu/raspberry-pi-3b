@@ -3,6 +3,7 @@
 // of memory, an album is more) and appears under the music folder only when it
 // is whole. Answers are plain text, the status says what happened:
 // 201 stored, 400 refused, 409 already there, 507 disk full.
+// GET with the same query asks whether the song is there: 200 yes, 404 no.
 
 use std::io;
 
@@ -20,7 +21,7 @@ use crate::host::upload::{self, Failure, Partial};
 use crate::mpd::queue;
 
 pub fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
-    Router::new().route("/native/upload", post(upload))
+    Router::new().route("/native/upload", post(upload).get(have))
 }
 
 #[derive(Deserialize)]
@@ -28,6 +29,21 @@ struct Params {
     name: String,
     #[serde(default)]
     dir: String,
+}
+
+/// GET /native/upload?name=&dir=: 200 when the song is already there, 404 when it
+/// is not. The phone asks first, because a refusal after the fact comes only
+/// once the whole file has been sent.
+async fn have(Query(params): Query<Params>) -> Response {
+    let cfg = Config::from_env();
+    match upload::destination(&cfg.music_dir, &params.dir, &params.name) {
+        Ok(dest) => match tokio::fs::try_exists(&dest).await {
+            Ok(true) => (StatusCode::OK, "Already on the Pi.").into_response(),
+            Ok(false) => (StatusCode::NOT_FOUND, "Not on the Pi.").into_response(),
+            Err(err) => refusal(Failure::Io(err)).into_response(),
+        },
+        Err(failure) => refusal(failure).into_response(),
+    }
 }
 
 async fn upload(Query(params): Query<Params>, mut body: Body) -> Response {
@@ -83,6 +99,11 @@ mod tests {
         app.oneshot(request).await.expect("answered").status()
     }
 
+    async fn ask(app: Router, uri: &str) -> StatusCode {
+        let request = Request::get(uri).body(Body::empty()).expect("request");
+        app.oneshot(request).await.expect("answered").status()
+    }
+
     /// One test, because it owns two environment variables for its whole run.
     /// The body is past axum's 2 MB extractor limit on purpose: a song is.
     #[tokio::test]
@@ -102,10 +123,16 @@ mod tests {
         let song = vec![7u8; 3 << 20];
         let app = routes::<()>();
         let put = "/native/upload?name=Song%20One.mp3&dir=Rock%2FNew";
+        assert_eq!(ask(app.clone(), put).await, StatusCode::NOT_FOUND);
         assert_eq!(
             post_file(app.clone(), put, song.clone()).await,
             StatusCode::CREATED
         );
+        assert_eq!(ask(app.clone(), put).await, StatusCode::OK);
+        let other = "/native/upload?name=Other.mp3&dir=Rock%2FNew";
+        assert_eq!(ask(app.clone(), other).await, StatusCode::NOT_FOUND);
+        let climb = "/native/upload?name=a.mp3&dir=..";
+        assert_eq!(ask(app.clone(), climb).await, StatusCode::BAD_REQUEST);
         assert_eq!(
             std::fs::read(dir.join("Rock/New/Song One.mp3")).expect("stored"),
             song
