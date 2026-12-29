@@ -7,7 +7,9 @@ export ANDROID_HOME=$SDK
 export PIDASH_KEYSTORE=${PIDASH_KEYSTORE:-$HOME/.android/pidash-release.jks}
 export PIDASH_STORE_PASS=${PIDASH_STORE_PASS:-$(cat "$HOME/.android/pidash-release.pass")}
 export PIDASH_KEY_ALIAS=pidash
-./gradlew -Pandroid.aapt2FromMavenOverride="$SDK/build-tools/36.0.0/aapt2" testDebugUnitTest lintRelease assembleRelease
+VERSION_CODE=$(($(date +%s) / 60)) # Android only updates in place to an equal or higher code
+./gradlew -PpidashVersionCode="$VERSION_CODE" -Pandroid.aapt2FromMavenOverride="$SDK/build-tools/36.0.0/aapt2" testDebugUnitTest lintRelease assembleRelease
 APK=app/build/outputs/apk/release/app-release.apk
 "$SDK/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK" | grep -E "Verifies|Verified using|certificate DN"
+echo "versionCode $VERSION_CODE"
 echo "$APK"

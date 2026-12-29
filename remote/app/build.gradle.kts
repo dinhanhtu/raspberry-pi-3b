@@ -17,7 +17,8 @@ android {
         applicationId = "us.ninosh.pidashremote"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
+        // release.sh passes minutes since the epoch, so each build can replace the last one in place.
+        versionCode = (project.findProperty("pidashVersionCode") as String?)?.toInt() ?: 1
         versionName = "0.1"
     }
 
