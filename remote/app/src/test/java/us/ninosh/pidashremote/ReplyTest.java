@@ -73,4 +73,12 @@ public class ReplyTest {
         assertSame(data, Reply.image(200, data).value);
         assertEquals(Reply.Kind.SERVER, Reply.image(404, data).kind);
     }
+
+    @Test
+    public void onlyA200MeansTheSongIsThere() {
+        assertTrue(Reply.have(200).ok());
+        assertEquals(Reply.Kind.REFUSED, Reply.have(404).kind);
+        assertEquals(Reply.Kind.REFUSED, Reply.have(500).kind);
+        assertEquals(Reply.Kind.UNAUTHORIZED, Reply.have(401).kind);
+    }
 }

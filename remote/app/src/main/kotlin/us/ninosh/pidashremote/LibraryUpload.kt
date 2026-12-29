@@ -12,22 +12,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.FileNotFoundException
 
-/** Where songs go when the library is open at its top, so a phone does not scatter files among the Pi's own folders. */
-internal const val UPLOAD_FOLDER = "Uploads"
-
-/** One song to send; `dir` is the folder under the upload's target that it belongs in. */
-internal class Picked(val uri: Uri, val name: String, val size: Long, val dir: String = "")
-
-/** What a batch came to, in the words of the pill that shows it. */
-internal fun uploadSummary(stored: Int, already: Int, failed: Int, folder: String, cancelled: Boolean = false): String {
-    val parts = mutableListOf<String>()
-    if (stored > 0) parts += "Added $stored ${if (stored == 1) "song" else "songs"} to $folder"
-    if (already > 0) parts += "$already already there"
-    if (failed > 0) parts += "$failed failed"
-    if (cancelled) parts += if (parts.isEmpty()) "Cancelled" else "cancelled"
-    return parts.joinToString(", ").ifEmpty { "Nothing uploaded" }
-}
-
 /**
  * Sends the songs a person picked, one after another, into one folder of the Pi's library. It belongs to the app, not
  * to the Library screen, so the progress stays in view while the person looks elsewhere. A file the Pi could not be
@@ -115,12 +99,24 @@ internal class Uploads(private val pi: Pi, private val context: Context) {
         return true
     }
 
+    /** Asks the Pi first: a song it has is skipped without sending a byte, where a refusal after the fact would come only once all of it was sent. */
     private fun send(items: List<Picked>, i: Int, folder: String, attempt: Int = 0) {
         if (i == items.size) return finish(folder)
         val item = items[i]
         line = "Uploading ${i + 1} of ${items.size}: ${item.name}"
         fraction = if (total > 0) doneBytes.toFloat() / total else 0f
         val path = "/native/upload?name=" + Form.encode(item.name) + "&dir=" + Form.encode(joinFolder(folder, item.dir))
+        pi.remote.has(path) { have ->
+            when {
+                cancelled -> finish(folder)
+                have.ok() -> { already++; if (item.size > 0) doneBytes += item.size; send(items, i + 1, folder) }
+                else -> transmit(items, i, folder, attempt, path)
+            }
+        }
+    }
+
+    private fun transmit(items: List<Picked>, i: Int, folder: String, attempt: Int, path: String) {
+        val item = items[i]
         val open = PiApi.Source { context.contentResolver.openInputStream(item.uri) ?: throw FileNotFoundException() }
         val progress = PiApi.Progress { progressed(item, it) }
         pi.remote.upload(path, open, item.size, progress, { cancelled }) { reply ->

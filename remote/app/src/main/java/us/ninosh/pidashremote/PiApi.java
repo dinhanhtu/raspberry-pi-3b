@@ -47,6 +47,19 @@ final class PiApi {
         return run(path, Form.body(pairs), false);
     }
 
+    /** Asks before a song is sent, so one the Pi has is not sent at all. */
+    Reply have(String path) {
+        HttpURLConnection conn = null;
+        try {
+            conn = connect(path, 10000);
+            return Reply.have(conn.getResponseCode());
+        } catch (IOException e) {
+            return Reply.offline("Cannot reach the Pi: " + Net.describe(e) + ".");
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
     /** `cancelled` is polled between chunks: when it turns true the connection is dropped and the Pi discards the part. */
     private static final class Cancelled extends IOException {}
 

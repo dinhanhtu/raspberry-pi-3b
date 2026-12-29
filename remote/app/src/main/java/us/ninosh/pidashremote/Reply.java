@@ -66,6 +66,12 @@ final class Reply {
         return new Reply(Kind.REFUSED, null, why);
     }
 
+    /** Whether the Pi has a song: OK when it does. Anything else, even an older Pi's 404 for a route it lacks, means send it. */
+    static Reply have(int status) {
+        if (status == 401) return unauthorized();
+        return status == 200 ? new Reply(Kind.OK, null, null) : refused("");
+    }
+
     /**
      * An upload: 201 stored. A 409 (the file is already there) is a refusal that carries its status as the value, so
      * a batch can count it apart from real failures; every other refusal carries the Pi's words.

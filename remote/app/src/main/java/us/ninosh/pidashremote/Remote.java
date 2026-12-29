@@ -62,6 +62,11 @@ final class Remote {
         submit(UPLOADS, () -> api.upload(path, source, length, onMain, cancelled), done);
     }
 
+    /** Whether the Pi already has the song `path` names; `done` is called on the main thread. */
+    void has(String path, Done done) {
+        submit(UPLOADS, () -> api.have(path), done);
+    }
+
     /** After this, no answer reaches its caller: the connection it belonged to is replaced. */
     void close() {
         dead = true;
